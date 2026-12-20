@@ -1,0 +1,380 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101217"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="manifest" href="/manifest.webmanifest"><title>PhoneBox Display</title><link rel="icon" href="data:,"><style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#101217;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+html:fullscreen,html:-webkit-full-screen,html:-moz-full-screen,html:-ms-fullscreen,body:fullscreen,body:-webkit-full-screen,body:-moz-full-screen,body:-ms-fullscreen{width:100%!important;height:100%!important;margin:0;padding:0;background:#101217}
+button,input,textarea,select{font:inherit}
+button{cursor:pointer;border:0;background:rgba(255,255,255,.12);color:#f5f5f7;border-radius:16px;min-height:44px;padding:0 14px}
+button:active{opacity:.68}
+button:disabled{opacity:.38;cursor:default}
+img{-webkit-user-drag:none;-webkit-user-select:none;user-select:none}
+.nt-sym{position:absolute;width:0;height:0;overflow:hidden}
+.nt-ic-s{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+
+/* Desktop JPEG Stream Wrapper */
+#screen-wrap{position:fixed;left:0;top:0;right:0;bottom:0;margin:0;padding:0;overflow:hidden;background:#000}
+#screen{display:block;width:100%;height:100%;margin:0;padding:0;border:0}
+#waiting{position:absolute;top:40%;width:100%;text-align:center;font-size:15px;line-height:24px;padding:20px;color:#b8bec8}
+
+/* Floating Top-Right Toolbar (Hidden by default until slide down-to-up) */
+#toolbar{position:fixed;right:10px;top:10px;z-index:24;min-height:44px;max-width:94%;text-align:center;border-radius:999px;background:rgba(22,25,32,.92);border:1px solid rgba(255,255,255,.16);font-size:12px;color:#f5f5f7;white-space:normal;overflow:visible;-webkit-transition:opacity .25s,-webkit-transform .25s;transition:opacity .25s,transform .25s}
+body.tb-hidden #toolbar{opacity:0;pointer-events:none;-webkit-transform:translateY(-16px);transform:translateY(-16px)}
+#toolbar button{display:none;font-size:12px;background:none;min-height:44px;padding:0 11px;color:#f5f5f7;border-radius:0}
+#toolbar #viewer-menu{display:inline-block;font-size:18px;line-height:1;min-width:44px;padding:0 12px}
+#toolbar.expanded button{display:inline-block}
+#status{display:none;margin:0 8px;color:#30d158;font-weight:bold}
+#status.offline{color:#ff9f0a}
+#toolbar.expanded #status{display:inline}
+
+#keyboard{position:fixed;bottom:0;left:0;right:0;z-index:26;height:56px;display:none;padding:6px 12px;background:#1c2028;border-top:1px solid rgba(255,255,255,.14);text-align:center}
+#keyboard-input{width:64%;min-height:42px;padding:6px 12px;color:#fff;background:#101217;border:1px solid rgba(255,255,255,.18);border-radius:12px}
+#keyboard button{font-size:13px;padding:0 14px;background:#0a84ff;color:#fff;margin-left:6px}
+
+/* Pairing Screen */
+#pair{position:fixed;top:0;left:0;right:0;bottom:0;background:#101217;z-index:35;overflow:auto;padding:24px 16px}
+#pair-card{max-width:400px;margin:16px auto;padding:28px 24px;background:#1c2028;border-radius:28px;border:1px solid rgba(255,255,255,.12);box-shadow:0 24px 60px rgba(0,0,0,.6)}
+#pair h1{font-size:30px;letter-spacing:-.8px;font-weight:700;margin:12px 0 8px;color:#fff}
+#pair p{color:#b8bec8;font-size:14px;line-height:20px;margin:0 0 12px}
+#pair label{display:block;font-size:12px;color:#b8bec8;margin:16px 0 8px;font-weight:600}
+#code{display:block;width:100%;padding:12px;font-size:28px;letter-spacing:10px;color:#fff;background:#101217;border:1px solid rgba(255,255,255,.18);border-radius:14px;text-align:center}
+#connect{width:100%;background:#0a84ff;color:#fff;min-height:48px;margin-top:14px;font-weight:bold;border-radius:16px;font-size:16px}
+#pair-error{min-height:20px;font-size:12px;color:#ff9f0a;margin-top:10px}
+.caption{color:#5ac8fa;font-size:11px;letter-spacing:1.4px;font-weight:700}
+#fullscreen-note{font-size:12px;color:#98989d;margin-top:16px;margin-bottom:0}
+
+/* Tablet Mode Native Pane & Themes */
+#native-pane{display:none;position:fixed;left:0;top:0;right:0;bottom:0;z-index:10;background:#101217;color:#f5f5f7;overflow:hidden}
+#native-pane.nt-th-midnight{background:#07090e;color:#f5f5f7}
+#native-pane.nt-th-orange{background:#1b0f0a;color:#f5f5f7}
+#native-pane.nt-th-sage,#native-pane.nt-th-mint{background:#101d18;color:#f5f5f7}
+#native-pane.nt-th-ocean{background:#081626;color:#f5f5f7}
+#native-pane.nt-th-blush{background:#221319;color:#f5f5f7}
+#native-pane.nt-th-champagne{background:#1f1a13;color:#f5f5f7}
+#native-pane.nt-th-warm{background:#181310;color:#f5f5f7}
+#native-pane.nt-th-cream{background:#fbf7f0;color:#1d1d1f}
+#native-pane.nt-th-silver{background:#f5f5f7;color:#1d1d1f}
+#native-pane.nt-th-arctic{background:#eaf3fb;color:#142233}
+#native-pane.nt-th-slate{background:#748e9c;color:#101215}
+#native-pane.nt-th-glass{background:#0c226f;color:#f5f5f7}
+#native-pane.nt-large{font-size:18px}
+#native-pane.nt-night .nt-page{opacity:.46}
+#native-pane.nt-night{background:#000}
+
+.nt-page{display:none;position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden}
+.nt-page.active{display:block;-webkit-animation:ntFadeIn .28s ease;animation:ntFadeIn .28s ease}
+@-webkit-keyframes ntFadeIn{from{opacity:.45}to{opacity:1}}
+@keyframes ntFadeIn{from{opacity:.45}to{opacity:1}}
+@-webkit-keyframes ntKenBurns{0%{-webkit-transform:scale(1) translate3d(0,0,0)}50%{-webkit-transform:scale(1.06) translate3d(-1.2%,1%,0)}100%{-webkit-transform:scale(1) translate3d(0,0,0)}}
+@keyframes ntKenBurns{0%{transform:scale(1) translate3d(0,0,0)}50%{transform:scale(1.06) translate3d(-1.2%,1%,0)}100%{transform:scale(1) translate3d(0,0,0)}}
+@-webkit-keyframes ntFloatSlow{0%,100%{-webkit-transform:translateY(0)}50%{-webkit-transform:translateY(-6px)}}
+@keyframes ntFloatSlow{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@-webkit-keyframes ntPulse{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes ntPulse{0%,100%{opacity:1}50%{opacity:.45}}
+@-webkit-keyframes ntBreathe{0%,100%{box-shadow:0 16px 38px rgba(0,0,0,.45)}50%{box-shadow:0 20px 54px rgba(255,255,255,.1)}}
+@keyframes ntBreathe{0%,100%{box-shadow:0 16px 38px rgba(0,0,0,.45)}50%{box-shadow:0 20px 54px rgba(255,255,255,.1)}}
+#nt-orange.active .nt-o-top,#nt-minimal.active .nt-min-sub,#nt-nightface.active .nt-nf-time{-webkit-animation:ntPulse 4.5s ease-in-out infinite;animation:ntPulse 4.5s ease-in-out infinite}
+#nt-focus.active #nt-f-ring,#nt-music.nt-m-playing #nt-m-pfill{-webkit-animation:ntPulse 2.4s ease-in-out infinite;animation:ntPulse 2.4s ease-in-out infinite}
+#nt-home.active .nt-h-time,#nt-apps.active .nt-ic{-webkit-animation:ntFloatSlow 4.2s ease-in-out infinite;animation:ntFloatSlow 4.2s ease-in-out infinite}
+#nt-world.active #nt-world-grid td,#nt-cal.active td.today{-webkit-animation:ntFadeIn .45s ease;animation:ntFadeIn .45s ease}
+#nt-nav{-webkit-transition:opacity .25s ease,-webkit-transform .25s ease;transition:opacity .25s ease,transform .25s ease}
+#nt-nav button,#nt-apps td{-webkit-transition:-webkit-transform .16s ease,background-color .16s ease;transition:transform .16s ease,background-color .16s ease}
+#nt-apps td:active .nt-ic{-webkit-transform:scale(.9);transform:scale(.9)}
+
+/* Clock Faces */
+#nt-orange{background:-webkit-linear-gradient(148deg,#ff7d46 0%,#d94b28 100%);background:linear-gradient(148deg,#ff7d46 0%,#d94b28 100%);color:#fff0db}
+.nt-o-top{position:absolute;left:24px;top:20px;font-size:18px;font-weight:700;line-height:1.35}
+.nt-o-bot{position:absolute;left:24px;bottom:20px;font-size:18px;font-weight:700}
+.nt-o-time{position:absolute;right:26px;top:50%;-webkit-transform:translateY(-50%);transform:translateY(-50%);text-align:right;font-weight:700;font-size:150px;font-size:min(28vh,18vw);line-height:.88;letter-spacing:-.05em}
+.nt-o-ampm{font-size:20px;font-size:clamp(16px,3.2vh,26px);letter-spacing:1px;opacity:.82;margin-top:4px}
+
+#nt-green{background:-webkit-linear-gradient(155deg,#32da8e 0%,#24c77b 100%);background:linear-gradient(155deg,#32da8e 0%,#24c77b 100%);color:#050a07}
+.nt-g-dial{position:absolute;left:50%;top:50%;width:440px;height:440px;width:min(82vh,82vw);height:min(82vh,82vw);-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%)}
+.nt-g-num{position:absolute;font-size:112px;font-size:min(20vh,18vw);line-height:.9;font-weight:400}
+.nt-g12{top:2%;left:50%;-webkit-transform:translateX(-50%);transform:translateX(-50%)}.nt-g6{bottom:2%;left:50%;-webkit-transform:translateX(-50%);transform:translateX(-50%)}
+.nt-g9{left:5%;top:50%;-webkit-transform:translateY(-50%);transform:translateY(-50%)}.nt-g3{right:5%;top:50%;-webkit-transform:translateY(-50%);transform:translateY(-50%)}
+.nt-hand{position:absolute;left:50%;bottom:50%;background:#f4fff9;border-radius:8px;-webkit-transform-origin:center bottom;transform-origin:center bottom}
+.nt-hh{width:10px;height:24%;margin-left:-5px}.nt-hm{width:8px;height:35%;margin-left:-4px}.nt-hs{width:2px;height:40%;margin-left:-1px}
+.nt-hub{position:absolute;left:50%;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:#24c77b;border:4px solid #f4fff9}
+
+#nt-hub{background:-webkit-linear-gradient(155deg,#8ba8c6 0%,#a7c0da 100%);background:linear-gradient(155deg,#8ba8c6 0%,#a7c0da 100%);color:#101215;padding:14px 24px 66px}
+#nt-hub table{width:100%;height:100%;border-collapse:collapse;table-layout:fixed}
+#nt-hub td{vertical-align:middle;padding:4px 10px}
+#nt-hub-dow{font-size:24px;font-size:clamp(20px,3.8vh,28px);font-weight:bold;color:#fff}
+#nt-hub-mon{font-size:24px;font-size:clamp(20px,3.8vh,28px);font-weight:bold;color:#101215}
+#nt-hub-day{font-size:86px;font-size:clamp(56px,15vh,104px);font-weight:bold;line-height:.9;letter-spacing:-3px;color:#101215}
+.nt-hdial{position:relative;width:156px;height:156px;width:min(27vh,164px);height:min(27vh,164px);margin:0 auto;border-radius:50%;border:2px solid rgba(16,18,21,.5)}
+.nt-hdial-h{width:5px;height:27%;margin-left:-2.5px;background:#101215}.nt-hdial-m{width:4px;height:38%;margin-left:-2px;background:#101215}.nt-hdial-s{width:2px;height:42%;margin-left:-1px;background:#f2f6fa}
+.nt-htiles{width:100%;border-spacing:6px;border-collapse:separate}
+.nt-htiles td{background:rgba(255,255,255,.38);border-radius:14px;padding:8px 10px;font-size:14px;font-weight:bold;color:#203144;cursor:pointer;vertical-align:bottom;height:52px}
+.nt-hub-city{font-size:16px;font-weight:bold;color:#fff}.nt-hub-temp{font-size:78px;font-size:clamp(50px,13.5vh,92px);font-weight:bold;line-height:.95;letter-spacing:-3px;color:#101215}.nt-hub-cond{font-size:15px;font-weight:bold;color:#101215}
+
+#nt-minimal{background:#101217;color:#f5f5f7;text-align:center}
+.nt-min-wrap{position:absolute;top:50%;left:0;right:0;-webkit-transform:translateY(-50%);transform:translateY(-50%);padding:0 24px}
+.nt-min-time{font-size:132px;font-size:min(24vh,17vw);font-weight:300;letter-spacing:-.04em;line-height:1}
+.nt-min-sub{font-size:18px;font-size:clamp(16px,3vh,20px);color:#b8bec8;margin-top:10px}
+
+#nt-cal{background:#f6f7f9;color:#1b52d6;padding:16px 24px 68px}
+.nt-cal-top{font-size:24px;font-size:clamp(20px,3.8vh,26px);font-weight:bold;color:#e83b2e;margin-bottom:8px;overflow:hidden}
+#nt-cal-table{width:100%;height:84%;border-collapse:collapse;table-layout:fixed;text-align:center}
+#nt-cal-table th{font-size:14px;color:#677082}
+#nt-cal-table td{font-size:20px;font-size:clamp(16px,3.2vh,22px);font-weight:bold;border-radius:12px}
+#nt-cal-table td.muted{color:#c4cbd4;font-weight:normal}
+#nt-cal-table td.today{background:#eb3c2e;color:#fff}
+
+#nt-liquid{background:#b47cd8}
+.nt-liq-bg{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
+#nt-liquid.active .nt-liq-bg{-webkit-animation:ntKenBurns 22s ease-in-out infinite;animation:ntKenBurns 22s ease-in-out infinite}
+.nt-liq-time{position:relative;z-index:2;text-align:center;top:50%;-webkit-transform:translateY(-50%);transform:translateY(-50%);font-size:112px;font-size:clamp(68px,22vh,138px);font-weight:700;line-height:.9;color:rgba(255,255,255,.78);text-shadow:0 6px 24px rgba(0,0,0,.22)}
+
+#nt-sky{background:#183a68;color:#fff;padding:18px 24px 70px}
+.nt-sky-bg{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;opacity:.88}
+#nt-sky.active .nt-sky-bg{-webkit-animation:ntKenBurns 24s ease-in-out infinite;animation:ntKenBurns 24s ease-in-out infinite}
+.nt-sky-in{position:relative;z-index:2;height:100%}
+.nt-sky-temp{font-size:84px;font-size:clamp(60px,16vh,98px);font-weight:300;line-height:.95;margin-top:8px}
+.nt-sky-meta{margin-top:8px;font-size:17px;font-weight:600}
+.nt-sky-bar{position:absolute;left:0;right:0;bottom:4px;width:100%;table-layout:fixed;border-top:1px solid rgba(255,255,255,.32);padding-top:8px}
+.nt-sky-bar td{font-size:13px}
+
+#nt-world{background:#0d1118;padding:16px 20px 68px}
+#nt-world-grid{width:100%;height:100%;border-spacing:10px;border-collapse:separate;table-layout:fixed}
+#nt-world-grid td{background:#171d29;border:1px solid rgba(255,255,255,.1);border-radius:20px;padding:14px;vertical-align:middle}
+.nt-wc-city{font-size:18px;font-weight:bold;color:#fff}
+.nt-wc-time{font-size:38px;font-size:clamp(28px,6.8vh,46px);font-weight:bold;color:#fff;margin:6px 0 3px}
+.nt-wc-sub{font-size:13px;color:#b8bec8}
+
+#nt-blush{background:#d9bec4;color:#2c141d}
+.nt-b-dial{position:relative;left:50%;top:50%;width:410px;height:410px;width:min(80vh,80vw);height:min(80vh,80vw);-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.18) 0%,transparent 70%)}
+.nt-b-num{position:absolute;font-size:36px;font-size:min(7.2vh,7vw);font-weight:400;color:rgba(40,18,26,.65)}
+.nt-b12{top:3%;left:50%;-webkit-transform:translateX(-50%);transform:translateX(-50%)}.nt-b1{top:12%;right:22%;-webkit-transform:rotate(24deg);transform:rotate(24deg)}
+.nt-b2{top:28%;right:9%;-webkit-transform:rotate(52deg);transform:rotate(52deg)}.nt-b3{right:4%;top:50%;-webkit-transform:translateY(-50%) rotate(84deg);transform:translateY(-50%) rotate(84deg)}
+.nt-b4{bottom:20%;right:14%;-webkit-transform:rotate(116deg);transform:rotate(116deg)}
+.nt-b-hand{position:absolute;left:50%;bottom:50%;background:#4a1724;border-radius:8px;-webkit-transform-origin:center bottom;transform-origin:center bottom}
+.nt-bh{width:8px;height:25%;margin-left:-4px}.nt-bm{width:6px;height:36%;margin-left:-3px}.nt-bs{width:2px;height:41%;margin-left:-1px;background:#eb3d7e}
+.nt-bhub{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#eb3d7e;border:3px solid #f7dee5}
+
+#nt-modular{background:-webkit-radial-gradient(30% 18%,circle,#3c4ad8 0%,#121a4c 68%,#090d28 100%);background:radial-gradient(circle at 30% 18%,#3c4ad8 0%,#121a4c 68%,#090d28 100%);color:#f2f5ff;padding:18px 24px 68px}
+.nt-mod-tbl{width:100%;height:100%;border-spacing:10px;border-collapse:separate;table-layout:fixed}
+.nt-mod-card{background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.22);border-radius:24px;padding:16px 18px;vertical-align:middle}
+.nt-mod-time{font-size:88px;font-size:clamp(54px,16vh,112px);font-weight:700;letter-spacing:-3px;line-height:.95}
+.nt-mod-sub{font-size:17px;color:rgba(232,240,255,.82);margin-top:6px;font-weight:600}
+.nt-mod-temp{font-size:66px;font-size:clamp(44px,12vh,84px);font-weight:300;line-height:.95}
+
+#nt-playful{background:#17181d;color:#fff;text-align:center;padding:18px 20px 68px}
+.nt-pf-day{font-size:20px;letter-spacing:3px;font-weight:700;color:rgba(255,255,255,.82);margin-top:4px}
+.nt-pf-stage{position:relative;top:46%;-webkit-transform:translateY(-50%);transform:translateY(-50%)}
+.nt-pf-date{font-size:138px;font-size:min(28vh,20vw);font-weight:700;line-height:.9;vertical-align:middle;display:inline-block}
+.nt-pf-art{width:180px;height:180px;width:min(36vh,28vw);height:min(36vh,28vw);vertical-align:middle;margin-left:8px;-webkit-animation:ntFloatSlow 3.6s ease-in-out infinite;animation:ntFloatSlow 3.6s ease-in-out infinite}
+.nt-pf-time{position:absolute;left:0;right:0;bottom:20px;font-size:24px;font-weight:700;color:rgba(255,255,255,.88)}
+
+#nt-nightface{background:#000;color:#ff453a;text-align:center}
+.nt-nf-time{position:relative;top:46%;-webkit-transform:translateY(-50%);transform:translateY(-50%);font-size:320px;font-size:min(56vh,33vw);font-weight:700;line-height:.88;letter-spacing:-.06em;opacity:.88}
+#nt-nf-date{position:absolute;left:0;right:0;top:18px;font-size:22px;font-size:clamp(16px,3.6vh,24px);opacity:.62;font-weight:600}
+#nt-nightglass{background:-webkit-radial-gradient(50% 44%,circle,#260e16 0%,#06080f 65%,#010205 100%);background:radial-gradient(circle at 50% 44%,#260e16 0%,#06080f 65%,#010205 100%);text-align:center}
+.nt-ng-orb{position:absolute;left:50%;top:48%;width:380px;height:380px;width:min(68vh,54vw);height:min(68vh,54vw);-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(255,69,58,.24) 0%,rgba(90,120,255,.12) 48%,transparent 72%);-webkit-animation:ntPulse 5s ease-in-out infinite;animation:ntPulse 5s ease-in-out infinite;pointer-events:none}
+.nt-ng-card{position:relative;top:48%;-webkit-transform:translateY(-50%);transform:translateY(-50%);width:94%;max-width:960px;margin:0 auto;padding:16px 20px;border-radius:38px;background:rgba(28,22,28,.56);border:1px solid rgba(255,255,255,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.32),0 24px 60px rgba(0,0,0,.65)}
+.nt-ng-time{font-size:260px;font-size:min(48vh,29vw);font-weight:700;letter-spacing:-.05em;line-height:.88;color:rgba(255,222,216,.9);text-shadow:0 4px 26px rgba(255,75,65,.36);font-family:-apple-system,'SF Pro Rounded','Segoe UI',Roboto,sans-serif}
+.nt-ng-meta{margin-top:10px;font-size:18px;font-size:clamp(15px,2.8vh,20px);color:rgba(255,180,174,.78);font-weight:600;letter-spacing:.5px}
+.nt-ng-ap{display:inline-block;padding:2px 10px;border-radius:999px;background:rgba(255,95,88,.22);border:1px solid rgba(255,120,110,.32);color:#ff9e96;font-size:13px;margin-right:8px;vertical-align:middle}
+#nt-nightcurve{background:-webkit-radial-gradient(50% 60%,circle,#1c1632 0%,#060812 64%,#000 100%);background:radial-gradient(circle at 50% 60%,#1c1632 0%,#060812 64%,#000 100%);text-align:center}
+.nt-nc-card{position:relative;top:48%;-webkit-transform:translateY(-50%);transform:translateY(-50%);width:94%;max-width:960px;height:84%;margin:0 auto;border-radius:42px;background:rgba(22,24,40,.52);border:1px solid rgba(255,255,255,.2);box-shadow:inset 0 2px 0 rgba(255,255,255,.28),0 26px 64px rgba(0,0,0,.72);overflow:hidden}
+#nt-nightcurve.active .nt-nc-card{-webkit-animation:ntBreathe 5.5s ease-in-out infinite;animation:ntBreathe 5.5s ease-in-out infinite}
+.nt-nc-svg{width:100%;height:100%;display:block}
+.nt-nc-ap{position:absolute;left:50%;bottom:16px;-webkit-transform:translateX(-50%);transform:translateX(-50%);padding:4px 14px;border-radius:999px;background:rgba(155,140,255,.18);border:1px solid rgba(200,190,255,.28);color:#d7d0ff;font-size:13px;font-weight:700;letter-spacing:1.5px}
+
+/* Home Layouts */
+#nt-home{padding:8px 10px 64px;background:inherit}
+.nt-grid{width:100%;height:100%;border-spacing:8px;border-collapse:separate;table-layout:fixed}
+.nt-cell{border-radius:22px;padding:12px 14px;vertical-align:top;background:#1c2028;border:1px solid rgba(255,255,255,.1);position:relative;overflow:hidden}
+.nt-th-cream .nt-cell,.nt-th-silver .nt-cell,.nt-th-arctic .nt-cell{background:#fff;border-color:rgba(0,0,0,.1);color:#1d1d1f}
+.nt-clock-cell{text-align:center;vertical-align:middle;background:#101217}
+.nt-th-cream .nt-clock-cell,.nt-th-silver .nt-clock-cell,.nt-th-arctic .nt-clock-cell{background:#ffffff;color:#1d1d1f}
+.nt-h-time{font-size:56px;font-size:clamp(42px,10.5vh,66px);font-weight:700;letter-spacing:-2px}
+.nt-h-sub{font-size:13px;color:#b8bec8;margin-top:4px}
+.nt-stat-row{font-size:14px;line-height:1.62;color:#b8bec8}
+.nt-stat-row b{font-size:18px;margin-left:6px;color:#fff}
+.nt-th-cream .nt-stat-row b,.nt-th-silver .nt-stat-row b,.nt-th-arctic .nt-stat-row b{color:#1d1d1f}
+.nt-music-cell{background:-webkit-linear-gradient(145deg,#c92238 0%,#78101e 100%);background:linear-gradient(145deg,#c92238 0%,#78101e 100%);vertical-align:bottom;color:#fff}
+.nt-m-title{font-size:18px;font-weight:700;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}
+.nt-m-art{width:62px;height:62px;border-radius:12px;float:left;margin-right:12px;background:rgba(0,0,0,.24)}
+.nt-btn{background:rgba(255,255,255,.22);color:#fff;border-radius:999px;padding:0 12px;min-height:40px;margin-right:5px;font-weight:bold;font-size:13px}
+.nt-play-btn{background:#fff;color:#a11423;width:44px;height:44px;padding:0;text-align:center;font-size:15px}
+#nt-home-alt{display:none;width:100%;height:100%}
+
+/* Photos */
+#nt-photos{background:#0b0e14}
+.nt-photo-img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
+#nt-photos.active #nt-p-img{-webkit-animation:ntKenBurns 26s ease-in-out infinite;animation:ntKenBurns 26s ease-in-out infinite}
+.nt-photo-time{position:relative;z-index:2;text-align:center;font-size:84px;font-size:clamp(54px,16vh,98px);font-weight:700;color:rgba(255,248,240,.84);padding-top:10px;text-shadow:0 4px 20px rgba(0,0,0,.45);pointer-events:none}
+#nt-p-tools{position:absolute;left:16px;right:16px;bottom:68px;z-index:16;text-align:center}
+#nt-p-tools .nt-btn{background:rgba(18,20,25,.88);border:1px solid rgba(255,255,255,.2);margin:0 4px}
+#native-pane.nt-quiet #nt-p-tools{display:none}
+
+/* Apple Music Full-Screen Lyrics Experience */
+#nt-music{background:#121715;padding:24px 28px;overflow:hidden}
+#nt-music.nt-m-full{padding:18px 28px 24px}
+#nt-m-top{position:absolute;right:18px;top:14px;z-index:20}
+#nt-m-top button{width:38px;height:38px;min-height:38px;padding:0;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;font-size:15px;font-weight:bold;margin-left:8px;vertical-align:middle}
+#native-pane.nt-quiet #nt-music:not(.nt-m-full) #nt-m-top{opacity:.32}
+#nt-m-fullhead{display:none;padding:6px 96px 12px 6px;border-bottom:1px solid rgba(255,255,255,.1);margin-bottom:8px}
+#nt-music.nt-m-full #nt-m-fullhead{display:block}
+#nt-mf-meta{font-size:15px;font-weight:600;color:rgba(255,255,255,.88);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:inline-block;max-width:65%;vertical-align:middle}
+#nt-mf-play{min-height:36px;padding:0 12px;margin-left:10px;border-radius:999px;background:rgba(255,255,255,.16);font-size:13px}
+.nt-ml{float:left;width:41%;height:100%;padding:12px 16px 10px 6px;text-align:center}
+#nt-music.nt-m-full .nt-ml{display:none}
+.nt-ml-card{position:relative;top:49%;-webkit-transform:translateY(-50%);transform:translateY(-50%);max-width:290px;margin:0 auto}
+.nt-ml img,.nt-art-placeholder{width:186px;height:186px;width:min(34vh,202px);height:min(34vh,202px);max-width:100%;border-radius:14px;background:rgba(255,255,255,.1);display:block;margin:0 auto 10px;text-align:center;line-height:186px;line-height:min(34vh,202px);font-size:56px;color:#cbd8e7;box-shadow:0 18px 44px rgba(0,0,0,.55);object-fit:cover}
+#nt-music.nt-m-playing .nt-ml img{-webkit-animation:ntBreathe 4s ease-in-out infinite;animation:ntBreathe 4s ease-in-out infinite}
+#nt-m-title{font-size:19px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:3px}
+#nt-m-artist{font-size:13px;color:rgba(255,255,255,.62);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:14px}
+.nt-mbar-row{width:92%;margin:0 auto 12px;overflow:hidden}
+#nt-m-time,#nt-m-rem{font-size:11px;font-weight:600;color:rgba(255,255,255,.55);width:36px;line-height:18px}
+#nt-m-time{float:left;text-align:left}
+#nt-m-rem{float:right;text-align:right}
+.nt-mprog{margin:6px 42px 0;height:6px;background:rgba(255,255,255,.22);border-radius:999px;overflow:hidden;cursor:pointer}
+#nt-m-pfill{height:100%;width:0;background:#fff;border-radius:999px}
+.nt-viz{height:12px;margin:4px auto 6px;text-align:center}
+.nt-viz span{display:inline-block;width:3px;height:4px;margin:0 2px;background:rgba(255,255,255,.52);border-radius:3px}
+.nt-mctrl{width:94%;margin:0 auto;text-align:center;white-space:nowrap}
+.nt-mctrl button{min-height:42px;background:none;color:rgba(255,255,255,.88);padding:0 9px;font-size:16px;border-radius:10px;vertical-align:middle}
+.nt-mctrl .nt-mplay{font-size:21px;color:#fff;padding:0 14px}
+.nt-mctrl .nt-mlyr-pill{background:rgba(255,255,255,.2);color:#fff;padding:0 11px;min-height:34px;height:34px;border-radius:9px;font-size:14px}
+#nt-music.nt-m-full .nt-mlyr-pill{background:#fff;color:#111}
+.nt-mr{position:relative;margin-left:44%;height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:120px 18px 200px 16px;text-align:left}
+#nt-music.nt-m-full .nt-mr{margin-left:auto;margin-right:auto;max-width:780px;height:86%;padding:64px 20px 180px}
+.nt-lyr-line{font-size:29px;font-weight:700;line-height:1.28;margin-bottom:22px;color:rgba(255,255,255,.32);cursor:pointer;font-family:-apple-system,'SF Pro Display','Noto Sans Gurmukhi','Noto Sans Devanagari','Noto Sans',Roboto,Arial,sans-serif}
+.nt-lyr-line.past{color:rgba(255,255,255,.24)}
+.nt-lyr-line.next{color:rgba(255,255,255,.46)}
+.nt-lyr-line.active{color:rgba(255,255,255,.5);font-size:32px;font-weight:700}
+.nt-lyr-word{color:rgba(255,255,255,.46)}
+.nt-lyr-word.sung{color:#ffffff;text-shadow:0 2px 14px rgba(255,255,255,.28)}
+.nt-lyr-gap{font-size:22px;letter-spacing:8px;color:rgba(255,255,255,.6);margin-bottom:18px;font-weight:700}
+.nt-lyr-plain{color:rgba(255,255,255,.86);font-size:24px;line-height:1.55;font-weight:600;margin-bottom:12px}
+#nt-lyr-tools{position:absolute;right:18px;bottom:80px;z-index:21;background:rgba(18,22,20,.94);border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:4px 8px;color:#f5f5f7;font-size:13px}
+#nt-lyr-tools button{min-height:42px;background:none;font-size:13px;padding:0 10px;border-radius:999px}
+#nt-lyr-tools button.hot{background:#ffd60a;color:#111;font-weight:bold}
+
+/* Cute Live Robot Companion Tab */
+#nt-robot{background:-webkit-radial-gradient(50% 42%,circle,#1a2b46 0%,#0a0d15 74%);background:radial-gradient(circle at 50% 42%,#1a2b46 0%,#0a0d15 74%);text-align:center;padding:10px 14px 66px}
+#nt-r-speech{position:relative;z-index:8;display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);color:#d7e7ff;font-size:13px;font-weight:600;margin-bottom:4px;-webkit-animation:ntFloatSlow 3.4s ease-in-out infinite;animation:ntFloatSlow 3.4s ease-in-out infinite}
+#nt-r-wrap{position:absolute;left:12px;right:12px;top:46px;bottom:114px;margin:0}
+#nt-robot-canvas{display:block;width:100%;height:100%;cursor:pointer}
+#nt-r-bar{position:absolute;left:10px;right:10px;bottom:64px;z-index:8;text-align:center;white-space:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:2px 0}
+#nt-r-bar button{min-height:38px;padding:0 11px;font-size:12px;font-weight:600;margin:2px 3px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.14);border-radius:999px;color:#e5eefb}
+#nt-r-bar button.sel{background:#30d158;color:#052216;border-color:transparent}
+
+/* Focus, Notes, Apps, Settings */
+#nt-focus{text-align:center;padding:6vh 16px 68px;background:#071510}
+#nt-f-status{font-size:15px;color:#93d4b5}
+.nt-f-time{font-size:94px;font-size:clamp(60px,17vh,112px);font-weight:700;color:#fff;letter-spacing:-3px;margin:6px 0}
+.nt-f-track{width:42%;height:7px;border-radius:9px;background:#25362e;margin:0 auto 14px;overflow:hidden}
+#nt-f-ring{height:100%;width:100%;background:#43d8a0}
+.nt-f-go{background:#34d399;color:#052216;min-width:110px}
+
+#nt-notes{padding:14px 20px 68px;background:inherit}
+.nt-ntabs{margin-bottom:8px}
+.nt-ntabs button{margin-right:6px;background:rgba(128,128,128,.2);min-height:40px}
+.nt-ntabs button.sel{background:#ffd60a;color:#111;font-weight:bold}
+#nt-note-box{width:100%;height:62%;border-radius:20px;background:#1c2028;color:#fff;border:1px solid rgba(255,255,255,.12);padding:14px;font-size:18px}
+#nt-tasks-box{height:66%;overflow-y:auto}
+.nt-trow{background:#1c2028;border-radius:14px;padding:10px 14px;margin-bottom:8px;overflow:hidden}
+
+#nt-apps{background:#111622;padding:12px 20px 66px}
+#nt-apps table{width:100%;height:74%;border-spacing:8px 6px;border-collapse:separate;table-layout:fixed}
+#nt-apps td{text-align:center;vertical-align:middle;cursor:pointer}
+.nt-ic{width:48px;height:48px;width:min(8.6vh,50px);height:min(8.6vh,50px);margin:0 auto 4px;border-radius:14px;padding:5px;-webkit-box-sizing:border-box;box-sizing:border-box;line-height:0;font-size:18px;font-weight:bold;color:#fff;box-shadow:0 8px 18px rgba(0,0,0,.35)}
+.nt-ic svg{width:100%;height:100%;display:block}
+.nt-lbl{font-size:11px;color:#f5f5f7;font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nt-macros{text-align:center;padding-top:4px}
+.nt-macros button{min-height:36px;font-size:11px;padding:0 10px;margin:2px 3px;background:rgba(255,255,255,.14)}
+
+#nt-settings{padding:16px 20px 84px;overflow-y:auto;background:inherit}
+.nt-scard{background:#1c2028;border:1px solid rgba(255,255,255,.1);border-radius:20px;padding:14px 16px;margin-bottom:12px}
+.nt-th-cream .nt-scard,.nt-th-silver .nt-scard,.nt-th-arctic .nt-scard{background:#fff;border-color:rgba(0,0,0,.1);color:#1d1d1f}
+.nt-scard h3{margin:0 0 10px;font-size:16px}
+.nt-sbtn{margin:4px 6px 4px 0;min-height:40px;font-size:13px;background:rgba(128,128,128,.22)}
+.nt-sbtn.sel{background:#0a84ff;color:#fff}
+
+/* Slide-up Navigation Dock & Face Picker (Hidden by default!) */
+#nt-nav{position:fixed;left:3%;right:3%;bottom:10px;background:rgba(18,20,25,.95);border-radius:26px;padding:4px 8px;z-index:20;text-align:center;border:1px solid rgba(255,255,255,.16);white-space:normal}
+#nt-nav button{min-height:38px;padding:0 8px;font-size:11px;font-weight:bold;background:none;color:#b8bec8;border-radius:999px;margin:2px 1px}
+#nt-nav .nt-ic-s{width:15px;height:15px}
+#nt-nav button.sel{background:#e9edf2;color:#181c24}
+#nt-face-picker{position:fixed;bottom:66px;left:2%;right:2%;padding:4px 8px;background:rgba(24,25,30,.94);border:1px solid rgba(255,255,255,.14);border-radius:22px;white-space:normal;text-align:center;z-index:19;display:none}
+#nt-face-picker button{min-height:34px;background:none;font-size:11px;padding:0 9px;border-radius:999px;margin:2px 1px}
+#nt-face-picker button.sel{background:rgba(255,255,255,.24);color:#fff}
+#native-pane.nt-quiet #nt-nav,#native-pane.nt-quiet #nt-face-picker,#native-pane.nt-quiet #nt-lyr-tools{display:none}
+
+/* Modals (Control Center & Wallpaper Library) */
+#nt-modal{display:none;position:fixed;left:4%;right:4%;top:6%;bottom:13%;z-index:28;background:#1c2028;color:#f5f5f7;border:1px solid rgba(255,255,255,.18);border-radius:24px;padding:0;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.65)}
+.nt-m-head{position:relative;padding:12px 18px;background:#232833;border-bottom:1px solid rgba(255,255,255,.1);overflow:hidden}
+.nt-m-head strong{font-size:18px;line-height:38px;float:left}
+.nt-m-head .nt-m-acts{float:right}
+.nt-m-head button{min-height:38px;padding:0 13px;font-size:13px;margin-left:6px;border-radius:999px}
+.nt-m-body{position:absolute;left:0;right:0;top:63px;bottom:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 18px 20px}
+.nt-wp-thumb{display:inline-block;width:30%;margin:1.4%;border-radius:14px;overflow:hidden;border:2px solid transparent;vertical-align:top;background:#101217;padding:0}
+.nt-wp-thumb.sel{border-color:#0a84ff}
+.nt-wp-thumb img{width:100%;height:78px;object-fit:cover;display:block}
+.nt-wp-thumb span{display:block;font-size:11px;padding:5px 6px;color:#f5f5f7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nt-dim{position:fixed;left:0;top:0;right:0;bottom:0;background:#000;opacity:0;pointer-events:none;z-index:22}
+#nt-toast{display:none;position:fixed;z-index:32;top:18px;left:50%;max-width:90%;text-align:center;-webkit-transform:translateX(-50%);transform:translateX(-50%);padding:11px 20px;background:#f3f4f6;color:#1d1d1f;border-radius:22px;font-size:14px;font-weight:bold;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+noscript p{padding:20px}
+
+@media (max-width:720px){
+  #nt-nav{padding:5px 6px;border-radius:22px}
+  #nt-nav button{padding:0 7px;font-size:11px;min-height:38px;margin:2px}
+  #nt-music{padding:12px 12px 16px}
+  .nt-ml{float:none;width:100%;height:auto;padding:4px 0 8px}
+  .nt-ml-card{position:static;-webkit-transform:none;transform:none;max-width:100%}
+  .nt-ml img,.nt-art-placeholder{width:110px;height:110px;line-height:110px;font-size:40px;margin-bottom:8px}
+  .nt-mr{margin:0;height:52%;padding:28px 10px 96px}
+  #nt-lyr-tools{bottom:118px;right:10px}
+  .nt-o-time{font-size:24vw}
+  #nt-face-picker{bottom:108px}
+  .nt-wp-thumb{width:46%}
+}
+</style></head><body class="tb-hidden">
+<svg class="nt-sym" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><defs>
+<symbol id="s-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H3Z M9 20v-7h6v7"/></symbol>
+<symbol id="s-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="s-photo" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="m4 17 5-5 4 4 3-3 4 4"/></symbol>
+<symbol id="s-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13 M9 8l12-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/></symbol>
+<symbol id="s-robot" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="13" rx="4"/><path d="M12 3v3M9 12h.01M15 12h.01M9 15.5c1.5 1 4.5 1 6 0"/></symbol>
+<symbol id="s-apps" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8"/></symbol>
+<symbol id="s-focus" viewBox="0 0 24 24"><path d="M20 15a9 9 0 0 1-11-11A9 9 0 1 0 20 15Z"/></symbol>
+<symbol id="s-note" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+<symbol id="s-set" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M2 12h3m14 0h3M4.9 19.1 7 17m10-10 2.1-2.1"/></symbol>
+<symbol id="s-cc" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/></symbol>
+</defs></svg>
+<div id="screen-wrap"><img id="screen" alt="Desktop-rendered dashboard" draggable="false"><div id="waiting">Starting your desktop display...</div></div>
+<div id="native-pane" class="nt-quiet">
+  <div id="nt-orange" class="nt-page active"><div class="nt-o-top"><div id="nt-o-date">FRI 18</div><div id="nt-o-cond">Desktop connected</div></div><div class="nt-o-time"><div id="nt-o-h">01</div><div id="nt-o-m">:34</div><div id="nt-o-ampm" class="nt-o-ampm">PM</div></div><div class="nt-o-bot" id="nt-o-sub">25:00</div></div>
+  <div id="nt-green" class="nt-page"><div class="nt-g-dial"><div class="nt-g-num nt-g12">12</div><div class="nt-g-num nt-g9">9</div><div class="nt-g-num nt-g3">3</div><div class="nt-g-num nt-g6">6</div><div id="nt-gh" class="nt-hand nt-hh"></div><div id="nt-gm" class="nt-hand nt-hm"></div><div id="nt-gs" class="nt-hand nt-hs"></div><div class="nt-hub"></div></div></div>
+  <div id="nt-hub" class="nt-page"><table><tr><td><div><span id="nt-hub-dow">Sun</span> <span id="nt-hub-mon">Dec</span></div><div id="nt-hub-day">20</div></td><td><div class="nt-hdial"><div id="nt-hub-hh" class="nt-hand nt-hdial-h"></div><div id="nt-hub-hm" class="nt-hand nt-hdial-m"></div><div id="nt-hub-hs" class="nt-hand nt-hdial-s"></div></div></td></tr><tr><td><table class="nt-htiles"><tr><td data-nt-sc="browser">Browser</td><td data-nt-sc="files">Files</td></tr><tr><td data-nt-sc="calculator">Calculator</td><td data-nt-sc="notepad">Notepad</td></tr></table></td><td><div id="nt-hub-city" class="nt-hub-city">Local Weather</div><div id="nt-hub-temp" class="nt-hub-temp">--&deg;</div><div id="nt-hub-cond" class="nt-hub-cond">Loading...</div></td></tr></table></div>
+  <div id="nt-minimal" class="nt-page"><div class="nt-min-wrap"><div id="nt-min-time" class="nt-min-time">1:34 PM</div><div id="nt-min-sub" class="nt-min-sub">Sunday, Dec 20</div></div></div>
+  <div id="nt-cal" class="nt-page"><div class="nt-cal-top"><span id="nt-cal-mon" style="float:left">December 2026</span><span id="nt-cal-time" style="float:right">1:34 PM</span></div><table id="nt-cal-table"></table></div>
+  <div id="nt-liquid" class="nt-page"><img class="nt-liq-bg" src="/wallpapers/unsplash-pastel-mesh.jpg" alt="" draggable="false"><div class="nt-liq-time"><div id="nt-liq-h">10</div><div id="nt-liq-m">09</div><div id="nt-liq-ap" style="font-size:24px;letter-spacing:2px;margin-top:6px">AM</div></div></div>
+  <div id="nt-sky" class="nt-page"><img class="nt-sky-bg" src="/wallpapers/unsplash-alpine-peak.jpg" alt="" draggable="false"><div class="nt-sky-in"><div style="font-size:20px;font-weight:bold"><span id="nt-sky-cond">Partly Cloudy</span><span id="nt-sky-time" style="float:right">1:34 PM</span></div><div id="nt-sky-temp" class="nt-sky-temp">--&deg;</div><div id="nt-sky-city" class="nt-sky-meta">LOCAL WEATHER</div><table class="nt-sky-bar"><tr><td>HIGH / LOW<br><b id="nt-sky-hl">--</b></td><td>WIND<br><b id="nt-sky-wind">--</b></td><td>HUMIDITY<br><b id="nt-sky-hum">--</b></td><td>SUNSET<br><b id="nt-sky-sun">--</b></td></tr></table></div></div>
+  <div id="nt-world" class="nt-page"><table id="nt-world-grid"></table></div>
+  <div id="nt-blush" class="nt-page"><div class="nt-b-dial"><div class="nt-b-num nt-b12">12</div><div class="nt-b-num nt-b1">1</div><div class="nt-b-num nt-b2">2</div><div class="nt-b-num nt-b3">3</div><div class="nt-b-num nt-b4">4</div><div id="nt-bh" class="nt-b-hand nt-bh"></div><div id="nt-bm" class="nt-b-hand nt-bm"></div><div id="nt-bs" class="nt-b-hand nt-bs"></div><div class="nt-bhub"></div></div></div>
+  <div id="nt-modular" class="nt-page"><table class="nt-mod-tbl"><tr><td class="nt-mod-card" style="width:58%"><div id="nt-mod-time" class="nt-mod-time">1:34 PM</div><div id="nt-mod-date" class="nt-mod-sub">Sunday, Dec 20</div></td><td class="nt-mod-card" style="text-align:center"><div id="nt-mod-temp" class="nt-mod-temp">--&deg;</div><div id="nt-mod-cond" class="nt-mod-sub">Weather</div></td></tr><tr><td class="nt-mod-card" colspan="2"><span id="nt-mod-focus" style="font-size:18px;font-weight:700">Focus: 25:00</span><span id="nt-mod-media" style="float:right;font-size:15px;opacity:.85">Music ready</span></td></tr></table></div>
+  <div id="nt-playful" class="nt-page"><div id="nt-pf-day" class="nt-pf-day">SUNDAY</div><div class="nt-pf-stage"><span id="nt-pf-date" class="nt-pf-date">20</span><svg class="nt-pf-art" viewBox="0 0 220 220" aria-hidden="true"><g stroke="#111" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="78" cy="148" rx="34" ry="44" fill="#fff"/><path d="M50 184c-8 4-10 14-2 16h26c6 0 8-8 2-12" fill="#fff"/><path d="M96 184c8 4 10 14 2 16H78" fill="#fff"/><circle cx="72" cy="84" r="34" fill="#fff"/><ellipse cx="42" cy="82" rx="14" ry="26" fill="#18191c"/><circle cx="96" cy="76" r="5" fill="#18191c" stroke="none"/><circle cx="68" cy="72" r="3.5" fill="#18191c" stroke="none"/><path d="M52 114c12 8 28 8 40 0" fill="none" stroke="#eb3d4f" stroke-width="8"/><circle cx="152" cy="142" r="24" fill="#f7c838"/><path d="M174 136l14-4-11 10" fill="#f7c838"/><circle cx="160" cy="136" r="3" fill="#18191c" stroke="none"/><path d="M148 166v14M158 166v14" fill="none"/></g></svg></div><div id="nt-pf-time" class="nt-pf-time">1:34 PM</div></div>
+  <div id="nt-nightface" class="nt-page"><div id="nt-nf-time" class="nt-nf-time">11:45</div><div id="nt-nf-date">PM · Sun, Dec 20</div></div>
+  <div id="nt-nightglass" class="nt-page"><div class="nt-ng-orb"></div><div class="nt-ng-card"><div id="nt-ng-time" class="nt-ng-time">11:45</div><div class="nt-ng-meta"><span id="nt-ng-ap" class="nt-ng-ap">PM</span><span id="nt-ng-date">Sunday, Dec 20</span></div></div></div>
+  <div id="nt-nightcurve" class="nt-page"><div class="nt-nc-card"><svg class="nt-nc-svg" viewBox="0 0 800 420" aria-label="Night Curve Clock"><defs><linearGradient id="nt-nc-grad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff" stop-opacity=".95"/><stop offset="65%" stop-color="#ffd4cb" stop-opacity=".86"/><stop offset="100%" stop-color="#ff7a70" stop-opacity=".78"/></linearGradient><path id="nt-nc-p1" d="M 110,98 Q 400,20 690,98"/><path id="nt-nc-p2" d="M 28,342 Q 400,152 772,342"/></defs><text fill="rgba(220,214,255,.72)" font-size="22" font-weight="700" letter-spacing="4" text-anchor="middle"><textPath id="nt-nc-arc-top" href="#nt-nc-p1" xlink:href="#nt-nc-p1" startOffset="50%">SUNDAY · DEC 20</textPath></text><text fill="url(#nt-nc-grad)" font-size="228" font-weight="700" letter-spacing="-6" text-anchor="middle"><textPath id="nt-nc-arc-time" href="#nt-nc-p2" xlink:href="#nt-nc-p2" startOffset="50%">11:45</textPath></text></svg><div id="nt-nc-ap" class="nt-nc-ap">NIGHT · PM</div></div></div>
+  <div id="nt-home" class="nt-page"><table id="nt-home-desk" class="nt-grid"><tr><td class="nt-cell nt-clock-cell"><div id="nt-h-time" class="nt-h-time">1:23 PM</div><div id="nt-h-sub" class="nt-h-sub">Desktop connected</div></td><td class="nt-cell"><div class="nt-stat-row">CPU <b id="nt-cpu">--%</b><br>Memory <b id="nt-ram">--%</b><br>Storage <b id="nt-disk">-- GB</b><br>Network <b id="nt-net">--</b><br><span id="nt-weather">--</span> <span id="nt-bat"></span></div></td></tr><tr><td class="nt-cell" id="nt-h-photo-cell"><img id="nt-h-photo" class="nt-photo-img" src="/wallpapers/unsplash-starry-alp.jpg" alt="" draggable="false"></td><td class="nt-cell nt-music-cell"><img id="nt-h-art" class="nt-m-art" alt="" style="display:none" draggable="false"><div id="nt-h-title" class="nt-m-title">Nothing playing</div><div id="nt-h-artist" style="font-size:13px;opacity:.85;margin-bottom:10px">-</div><button class="nt-btn nt-play-btn" id="nt-h-play" type="button" aria-label="Play or pause">&#9654;</button><button class="nt-btn" id="nt-h-vdown" type="button" aria-label="Volume down">&#8722;</button><button class="nt-btn" id="nt-h-vup" type="button" aria-label="Volume up">+</button></td></tr></table><div id="nt-home-alt"></div></div>
+  <div id="nt-photos" class="nt-page"><img id="nt-p-img" class="nt-photo-img" src="/wallpapers/unsplash-starry-alp.jpg" alt="" draggable="false"><div id="nt-p-time" class="nt-photo-time">1:34 PM</div><img id="nt-p-foreground" class="nt-photo-img" alt="" style="display:none;z-index:3;pointer-events:none" draggable="false"><div id="nt-p-tools"><button class="nt-btn" id="nt-p-next" type="button">Next Photo</button><button class="nt-btn" id="nt-open-wp" type="button">Wallpaper Library</button><button class="nt-btn" id="nt-p-nav" type="button">Menu</button></div></div>
+  <div id="nt-music" class="nt-page"><div id="nt-m-top"><button id="nt-m-expand" type="button" aria-label="Full screen lyrics" title="Full Lyrics">&#8599;</button><button id="nt-m-menu" type="button" aria-label="Show navigation" title="Navigation">&times;</button></div><div id="nt-m-fullhead"><span id="nt-mf-meta">Now Playing</span><button id="nt-mf-play" type="button" aria-label="Play or pause">&#9654;</button></div><div class="nt-ml" id="nt-ml"><div class="nt-ml-card"><div id="nt-art-placeholder" class="nt-art-placeholder" aria-hidden="true">&#9835;</div><img id="nt-m-art" alt="" style="display:none" draggable="false"><div id="nt-m-title">Nothing playing</div><div id="nt-m-artist">-</div><div class="nt-mbar-row"><span id="nt-m-time">0:00</span><span id="nt-m-rem">-0:00</span><div class="nt-mprog" id="nt-m-prog"><div id="nt-m-pfill"></div></div></div><div id="nt-viz" class="nt-viz"></div><div class="nt-mctrl"><button id="nt-m-vol" type="button" aria-label="Mute or volume">&#128266;</button><button id="nt-m-more" type="button" aria-label="Lyrics timing options">&middot;&middot;&middot;</button><button id="nt-m-prev" type="button" aria-label="Previous">&#9664;&#9664;</button><button class="nt-mplay" id="nt-m-play" type="button" aria-label="Play or pause">&#9654;</button><button id="nt-m-next" type="button" aria-label="Next">&#9654;&#9654;</button><button class="nt-mlyr-pill" id="nt-m-fulllyr" type="button" aria-label="Full screen lyrics">&#10077;</button></div></div></div><div class="nt-mr" id="nt-lyr-box"><div id="nt-lyr-list"></div></div><div id="nt-lyr-tools"><button id="nt-lyr-back" type="button">&#8722;0.25s</button><span id="nt-lyr-offset">+2.75s</span><button id="nt-lyr-forward" type="button">+0.25s</button><button id="nt-lyr-size" type="button">Aa</button><button id="nt-lyr-live" type="button">Live</button><button id="nt-lyr-nav" type="button">Menu</button></div></div>
+  <div id="nt-robot" class="nt-page"><div id="nt-r-speech">Hi! Tap me for cute gestures &#9834;</div><div id="nt-r-wrap"><canvas id="nt-robot-canvas"></canvas></div><div id="nt-r-bar"><button id="nt-r-style" type="button" style="background:rgba(59,240,255,.22);border-color:rgba(59,240,255,.45);color:#aef9ff">Bot: EMO</button><button class="sel" data-rg="auto" type="button">Live Auto</button><button data-rg="wave" type="button">Wave</button><button data-rg="love" type="button">Love &#9829;</button><button data-rg="dance" type="button">Dance &#9834;</button><button data-rg="wink" type="button">Wink</button><button data-rg="sparkle" type="button">Sparkle &#9733;</button><button data-rg="sleepy" type="button">Sleepy</button><button id="nt-r-nav" type="button">Menu</button></div></div>
+  <div id="nt-focus" class="nt-page"><div id="nt-f-status">Ready when you are</div><div id="nt-f-time" class="nt-f-time">25:00</div><div class="nt-f-track"><div id="nt-f-ring"></div></div><div><button class="nt-btn" id="nt-f-25" type="button">25m</button><button class="nt-btn" id="nt-f-50" type="button">50m</button><button class="nt-btn" id="nt-f-5" type="button">5m</button><button class="nt-btn" id="nt-f-15" type="button">15m</button><button class="nt-btn" id="nt-f-custom" type="button">Custom</button></div><div style="margin-top:12px"><button class="nt-btn nt-f-go" id="nt-f-go" type="button">Start</button><button class="nt-btn" id="nt-f-rst" type="button">Reset</button></div></div>
+  <div id="nt-notes" class="nt-page"><div class="nt-ntabs"><button id="nt-tab-note" class="sel" type="button">Notes</button><button id="nt-tab-tasks" type="button">Checklist</button></div><textarea id="nt-note-box" maxlength="2000" placeholder="Note saved on desktop..."></textarea><div id="nt-tasks-box" style="display:none"><div style="margin-bottom:10px"><input id="nt-todo-in" type="text" maxlength="160" placeholder="Add task..." style="width:70%;min-height:42px;border-radius:12px;border:1px solid #444;background:#101217;color:#fff;padding:0 12px"> <button id="nt-todo-add" type="button">Add</button></div><div id="nt-todo-list"></div></div><div id="nt-note-stat" style="font-size:13px;color:#ffd60a;margin-top:8px">Synced</div></div>
+  <div id="nt-apps" class="nt-page"><table><tr><td data-nt-sc="browser"><div class="nt-ic" style="background:#fff"><svg viewBox="0 0 36 36" width="38" height="38"><circle cx="18" cy="18" r="13" fill="#34a853"/><path d="M18 5a13 13 0 0 1 11.3 6.5H18Z" fill="#ea4335"/><path d="M29.3 11.5A13 13 0 0 1 18 31l5.6-9.8Z" fill="#fbbc05"/><circle cx="18" cy="18" r="6.5" fill="#fff"/><circle cx="18" cy="18" r="4.8" fill="#4285f4"/></svg></div><div class="nt-lbl">Browser</div></td><td data-nt-sc="files"><div class="nt-ic" style="background:#172338"><svg viewBox="0 0 36 36" width="38" height="38"><path d="M6 12a3 3 0 0 1 3-3h6l3 3h9a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3Z" fill="#f59e0b"/><rect x="6" y="14" width="24" height="14" rx="3" fill="#fcd34d"/><rect x="14" y="24" width="8" height="4" rx="1.5" fill="#0078d4"/></svg></div><div class="nt-lbl">Files</div></td><td data-nt-sc="chatgpt"><div class="nt-ic" style="background:#10a37f"><svg viewBox="0 0 36 36" width="38" height="38"><g fill="none" stroke="#fff" stroke-width="2.1"><circle cx="18" cy="11.5" r="4.5"/><circle cx="24" cy="15.5" r="4.5"/><circle cx="21.5" cy="22.5" r="4.5"/><circle cx="14.5" cy="22.5" r="4.5"/><circle cx="12" cy="15.5" r="4.5"/></g></svg></div><div class="nt-lbl">ChatGPT</div></td><td data-nt-sc="antigravity"><div class="nt-ic" style="background:#16193b"><svg viewBox="0 0 36 36" width="38" height="38"><ellipse cx="18" cy="19" rx="12" ry="4.5" fill="none" stroke="#5ce1e6" stroke-width="2"/><path d="M18 7 27 27l-9-5-9 5Z" fill="#fff"/></svg></div><div class="nt-lbl">Antigravity</div></td></tr><tr><td data-nt-sc="gemini"><div class="nt-ic" style="background:#fff"><svg viewBox="0 0 36 36" width="38" height="38"><path d="M18 5c0 7 6 13 13 13-7 0-13 6-13 13 0-7-6-13-13-13 7 0 13-6 13-13Z" fill="#6366f1"/></svg></div><div class="nt-lbl">Gemini</div></td><td data-nt-sc="claude"><div class="nt-ic" style="background:#faf6f0"><svg viewBox="0 0 36 36" width="38" height="38"><g stroke="#d97757" stroke-width="2.4" stroke-linecap="round"><path d="M18 7v22M7 18h22M10.2 10.2l15.6 15.6M25.8 10.2 10.2 25.8"/></g></svg></div><div class="nt-lbl">Claude</div></td><td data-nt-sc="youtube"><div class="nt-ic" style="background:#fff"><svg viewBox="0 0 36 36" width="38" height="38"><rect x="5" y="9" width="26" height="18" rx="5" fill="#ff0000"/><polygon points="15,13 23,18 15,23" fill="#fff"/></svg></div><div class="nt-lbl">YouTube</div></td><td data-nt-sc="elivate"><div class="nt-ic" style="background:#6d28d9"><svg viewBox="0 0 36 36" width="38" height="38"><path d="M10 25h16M11 19h11M12 13h14M23 9l4 4-4 4" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="nt-lbl">Elivate.in</div></td></tr><tr><td data-nt-sc="calculator"><div class="nt-ic" style="background:#1c1c1e"><svg viewBox="0 0 36 36" width="38" height="38"><rect x="7" y="7" width="22" height="6" rx="2" fill="#3a3a3c"/><circle cx="11" cy="18" r="2.2" fill="#98989f"/><circle cx="18" cy="18" r="2.2" fill="#98989f"/><circle cx="25" cy="18" r="2.2" fill="#ff9f0a"/><rect x="9" y="24" width="11" height="4.5" rx="2.2" fill="#98989f"/><circle cx="25" cy="26" r="2.4" fill="#ff9f0a"/></svg></div><div class="nt-lbl">Calculator</div></td><td data-nt-sc="applemusic"><div class="nt-ic" style="background:#fa243c"><svg viewBox="0 0 36 36" width="38" height="38"><path d="M15 24V11.5l12-2.5V22" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="12.5" cy="24.5" rx="3.2" ry="2.4" fill="#fff"/><ellipse cx="24.5" cy="22.5" rx="3.2" ry="2.4" fill="#fff"/></svg></div><div class="nt-lbl">Apple Music</div></td><td data-nt-sc="spotify"><div class="nt-ic" style="background:#121212"><svg viewBox="0 0 36 36" width="38" height="38"><circle cx="18" cy="18" r="13" fill="#1ed760"/><path d="M12.5 14.8c4.2-1.2 8.8-.8 12.2 1.2M13.5 18.4c3.4-.9 7.2-.6 10 1M14.5 21.8c2.6-.7 5.5-.4 7.7.8" fill="none" stroke="#121212" stroke-width="2.2" stroke-linecap="round"/></svg></div><div class="nt-lbl">Spotify</div></td><td data-nt-sc="notepad"><div class="nt-ic" style="background:#fff"><svg viewBox="0 0 36 36" width="38" height="38"><rect x="6" y="6" width="24" height="7" rx="2" fill="#ffd60a"/><path d="M9 18h18M9 23h18M9 28h12" stroke="#98989f" stroke-width="2"/></svg></div><div class="nt-lbl">Notepad</div></td></tr></table><div class="nt-macros"><button type="button" data-nt-sc="show_desktop">Desktop</button><button type="button" data-nt-sc="task_view">Task View</button><button type="button" data-nt-sc="mic_mute">Mic Mute</button><button type="button" data-nt-sc="media_mute">PC Mute</button><button type="button" data-nt-sc="lock_screen">Lock PC</button></div><div style="text-align:center;color:#7e899b;font-size:11px;margin-top:8px">Designed by Dhruv Aggarwal</div></div>
+  <div id="nt-settings" class="nt-page"><h2 style="margin:0 0 4px">Settings &amp; Storage</h2><div style="color:#8f9bb0;font-size:12px;margin-bottom:10px">Designed by Dhruv Aggarwal</div><div id="nt-settings-body"></div></div>
+  <div id="nt-nav"><button data-nt="home" type="button" aria-label="Home"><svg class="nt-ic-s"><use xlink:href="#s-home" href="#s-home"/></svg> Home</button><button data-nt="clock" class="sel" type="button" aria-label="Clock"><svg class="nt-ic-s"><use xlink:href="#s-clock" href="#s-clock"/></svg> Clock</button><button data-nt="photos" type="button" aria-label="Photos"><svg class="nt-ic-s"><use xlink:href="#s-photo" href="#s-photo"/></svg> Photos</button><button data-nt="music" type="button" aria-label="Music"><svg class="nt-ic-s"><use xlink:href="#s-music" href="#s-music"/></svg> Music</button><button data-nt="robot" type="button" aria-label="Robot"><svg class="nt-ic-s"><use xlink:href="#s-robot" href="#s-robot"/></svg> Robot</button><button data-nt="apps" type="button" aria-label="Apps"><svg class="nt-ic-s"><use xlink:href="#s-apps" href="#s-apps"/></svg> Apps</button><button data-nt="focus" type="button" aria-label="Focus"><svg class="nt-ic-s"><use xlink:href="#s-focus" href="#s-focus"/></svg> Focus</button><button data-nt="notes" type="button" aria-label="Notes"><svg class="nt-ic-s"><use xlink:href="#s-note" href="#s-note"/></svg> Notes</button><button data-nt="settings" type="button" aria-label="Settings"><svg class="nt-ic-s"><use xlink:href="#s-set" href="#s-set"/></svg> Settings</button><button id="nt-open-cc" type="button" aria-label="Control Center"><svg class="nt-ic-s"><use xlink:href="#s-cc" href="#s-cc"/></svg></button></div>
+  <div id="nt-face-picker"><button data-nt-face="orange" type="button">Orange</button><button data-nt-face="green" type="button">Analog</button><button data-nt-face="hub" type="button">Hub</button><button data-nt-face="minimal" type="button">Minimal</button><button data-nt-face="cal" type="button">Calendar</button><button data-nt-face="liquid" type="button">Glass</button><button data-nt-face="sky" type="button">Weather</button><button data-nt-face="world" type="button">World</button><button data-nt-face="blush" type="button">Blush</button><button data-nt-face="modular" type="button">Modular</button><button data-nt-face="playful" type="button">Playful</button><button data-nt-face="nightface" type="button">Night</button><button data-nt-face="nightglass" type="button">Night Glass</button><button data-nt-face="nightcurve" type="button">Night Curve</button></div>
+  <div id="nt-modal"></div>
+  <div id="nt-dim"></div>
+</div>
+<div id="nt-toast" role="status"></div>
+<div id="toolbar"><button id="viewer-menu" aria-label="Display controls" type="button">···</button><span id="status">CONNECTING</span><button id="toggle-mode" type="button">Desktop Mode</button><button id="toggle-awake" type="button">Awake</button><button id="nt-night-toggle" type="button">Night: Off</button><button id="nt-hide-toggle" type="button">Hide: 5s</button><button id="nt-time-toggle" type="button">Time: Default</button><button id="fullscreen" type="button">Full screen</button><button id="show-keyboard" type="button">Keyboard</button><button id="pair-again" type="button">Pair</button></div>
+<div id="keyboard"><input id="keyboard-input" type="text" autocomplete="off" placeholder="Type for the desktop note"><button id="send-text" type="button">Send</button><button id="backspace" type="button">Delete</button></div>
+<div id="pair"><div id="pair-card"><span class="caption">PHONEBOX DISPLAY · DESIGNED BY DHRUV AGGARWAL</span><h1>A familiar face.<br>A new home.</h1><p>Runs natively on your tablet to save desktop CPU, with one-tap Desktop Mode anytime.</p><form id="pair-form"><label for="code">Pairing code from your computer</label><input id="code" type="tel" maxlength="6" autocomplete="off" placeholder="000000"><button id="connect" type="submit">Connect Display</button></form><p id="pair-error" role="status"></p><p id="fullscreen-note">Connect both devices to the same Wi-Fi.<br>Swipe up from bottom to show navigation.</p></div></div>
+<noscript><p>Enable JavaScript in Browser settings to use the display.</p></noscript><script>window.__pblUiVer="__PBL_UI_VER__";</script><script src="/viewer.js?v=__PBL_UI_VER__"></script></body></html>

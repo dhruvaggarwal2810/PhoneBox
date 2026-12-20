@@ -1,0 +1,17 @@
+# Secrets, personal runtime state, caches, dependencies & intermediate build outputs
+phonebox-lite/.local/
+phonebox-lite/node_modules/
+phonebox-lite/test-results/
+phonebox-lite/playwright-report/
+phonebox-lite/__pycache__/
+phonebox-lite/**/__pycache__/
+phonebox-lite/*.log
+phonebox-android/build/
+phonebox-android/*.jks
+**/__pycache__/
+*.pyc
+*.pyo
+*.log
+*.pid
+.DS_Store
+Thumbs.db

@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My desk · PhoneBox</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/homeview.css"></head>
+<body class="controls-hidden">
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H3Z M9 20v-7h6v7"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="m4 17 5-5 4 4 3-3 4 4"/></symbol>
+<symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13 M9 8l12-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/></symbol>
+<symbol id="i-robot" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="13" rx="4"/><path d="M12 3v3M9 12h.01M15 12h.01M9 15.5c1.5 1 4.5 1 6 0"/></symbol>
+<symbol id="i-focus" viewBox="0 0 24 24"><path d="M20 15a9 9 0 0 1-11-11A9 9 0 1 0 20 15Z"/></symbol>
+<symbol id="i-note" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M2 12h3m14 0h3M4.9 19.1 7 17m10-10 2.1-2.1"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="11" cy="18" r="2" fill="currentColor"/></symbol>
+<symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4M18 9h4m-4 6h4"/></symbol>
+<symbol id="i-memory" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="11" rx="2"/><path d="M7 9v5m5-5v5m5-5v5M7 17v4m5-4v4m5-4v4"/></symbol>
+<symbol id="i-disk" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 14h18M16 17h1"/></symbol>
+<symbol id="i-network" viewBox="0 0 24 24"><path d="M7 3v17m-4-4 4 4 4-4M17 21V4m-4 4 4-4 4 4"/></symbol>
+<symbol id="i-browser" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m16 7-3 7-5 3 3-7Z"/></symbol>
+<symbol id="i-calculator" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M8 6h8M8 11h2m4 0h2m-8 4h2m4 0h2m-8 4h2m4 0h2"/></symbol>
+<symbol id="i-files" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v11H3Z"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M7.5 4.8a1.2 1.2 0 0 1 1.8-1l11 6.8a1.2 1.2 0 0 1 0 2.1l-11 6.8a1.2 1.2 0 0 1-1.8-1Z"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4.5" height="16" rx="1.6" fill="currentColor" stroke="none"/><rect x="13.5" y="4" width="4.5" height="16" rx="1.6" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-prev" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M11.6 11.1a1.1 1.1 0 0 0 0 1.8l7.6 5a1.1 1.1 0 0 0 1.7-.9V7a1.1 1.1 0 0 0-1.7-.9ZM3.2 11.1a1.1 1.1 0 0 0 0 1.8l7.6 5a1.1 1.1 0 0 0 1.7-.9V7a1.1 1.1 0 0 0-1.7-.9Z"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12.4 11.1a1.1 1.1 0 0 1 0 1.8l-7.6 5a1.1 1.1 0 0 1-1.7-.9V7a1.1 1.1 0 0 1 1.7-.9ZM20.8 11.1a1.1 1.1 0 0 1 0 1.8l-7.6 5a1.1 1.1 0 0 1-1.7-.9V7a1.1 1.1 0 0 1 1.7-.9Z"/></symbol>
+<symbol id="i-speaker" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M4 9.5h4l5-4v13l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></symbol>
+<symbol id="i-lyrics" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="4"/><path d="m8 18-2 3 5-3M8 9.5h.01M12 9.5h.01M16 9.5h.01"/></symbol>
+<symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></symbol>
+<symbol id="i-repeat" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></symbol>
+<symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7-4.5-9-9a5.2 5.2 0 0 1 9-3.6A5.2 5.2 0 0 1 21 11c-2 4.5-9 9-9 9Z"/></symbol>
+<symbol id="i-cloud" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M7.5 18h9.8a4.2 4.2 0 0 0 .8-8.3A5.8 5.8 0 0 0 6.8 8.2 4.7 4.7 0 0 0 7.5 18Z"/></symbol>
+<symbol id="i-sunrise" viewBox="0 0 24 24"><path d="M12 4v3M5.6 6.6l2.1 2.1M18.4 6.6l-2.1 2.1M3 16h18M7 16a5 5 0 0 1 10 0M5 19h14"/></symbol>
+<symbol id="i-apps" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8"/></symbol>
+<symbol id="i-battery" viewBox="0 0 24 24"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M21 10v4"/></symbol>
+<symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+</defs></svg>
+<div id="app">
+<header>
+  <div class="desk-title"><svg><use href="#i-home"/></svg>My desk</div>
+  <span id="computer-name">Your desktop</span>
+  <div class="header-right">
+    <span id="live-status">Connecting</span>
+    <button id="open-cc" title="Control Center" aria-label="Control Center"><svg><use href="#i-sliders"/></svg></button>
+    <button id="theme" title="Change style" aria-label="Change color"><span class="color-dot"></span></button>
+    <button id="night" title="Night mode" aria-label="Night mode"><svg><use href="#i-sun"/></svg></button>
+  </div>
+</header>
+<main>
+<section id="page-home" class="page active">
+  <div class="hero-clock">
+    <svg id="tick-ring" class="tick-ring" viewBox="0 0 240 240" aria-hidden="true"></svg>
+    <div class="hero-clock-inner">
+      <div id="home-day" class="home-day">Friday, December 18</div>
+      <div class="time-wrap"><span id="home-time">1:23</span><span id="home-period">PM</span></div>
+      <div id="home-greeting" class="home-greeting">Good afternoon.</div>
+      <div class="clock-bottom"><span id="home-focus">Make room for a little focus.</span><span id="home-weather"></span><button data-view="focus">Focus</button></div>
+    </div>
+  </div>
+  <button class="photo-tile" data-view="photos"><img id="home-photo" src="/wallpapers/preset-city-night.jpg" alt=""><span>Photos <b>View</b></span></button>
+  <div class="home-widgets"><div class="stats-grid">
+    <article class="stat stat-active"><div class="stat-top"><svg><use href="#i-cpu"/></svg><span class="stat-label">CPU</span></div><div class="stat-bottom"><strong id="cpu">--<small>%</small></strong><canvas id="cpu-chart" width="160" height="28"></canvas></div></article>
+    <article class="stat"><div class="stat-top"><svg><use href="#i-memory"/></svg><span class="stat-label">Memory</span></div><div class="stat-bottom"><strong id="ram">--<small>%</small></strong><span id="ram-detail" class="stat-detail">Waiting for PC</span></div></article>
+    <article class="stat"><div class="stat-top"><svg><use href="#i-disk"/></svg><span class="stat-label">Storage</span></div><div class="stat-bottom"><strong id="disk">--<small>GB</small></strong><span id="disk-detail" class="stat-detail">free on system drive</span></div></article>
+    <article class="stat"><div class="stat-top"><svg><use href="#i-network"/></svg><span class="stat-label">Network</span></div><div class="stat-bottom"><strong id="network">--<small>KB/s</small></strong><span id="upload" class="stat-detail">Up -- KB/s</span></div></article>
+  </div>
+  <article class="now-card">
+    <div class="now-top"><div class="album"><img id="album-thumb" alt="" style="display:none"><svg><use href="#i-music"/></svg></div><span class="now-badge" aria-hidden="true"><svg><use href="#i-music"/></svg></span></div>
+    <div class="now-bottom"><div class="now-text"><span class="overline">NOW PLAYING</span><strong id="track">Nothing playing yet</strong><span id="artist">Open a music player on your desktop</span></div><button class="play media-toggle" aria-label="Play or pause music"><svg><use href="#i-play"/></svg></button></div>
+  </article>
+  <div class="shortcuts"><button data-shortcut="browser" title="Browser"><svg><use href="#i-browser"/></svg><span>Browser</span></button><button data-shortcut="files" title="Files"><svg><use href="#i-files"/></svg><span>Files</span></button><button data-shortcut="calculator" title="Calculator"><svg><use href="#i-calculator"/></svg><span>Calculator</span></button><button data-shortcut="notepad" title="Notepad"><svg><use href="#i-note"/></svg><span>Notepad</span></button></div></div>
+  <div id="home-custom-surface" class="home-custom-surface" hidden></div>
+</section>
+<section id="page-clock" class="page">
+  <div class="face-label"><span id="clock-date"></span><span class="face-status"><svg><use href="#i-cloud"/></svg><span id="clock-status">Desktop connected</span></span><button id="clock-style">Change face</button></div>
+  <div class="face-picker" aria-label="Clock faces">
+    <button data-face="2">Orange</button><button data-face="8">Hub</button><button data-face="1">Green</button><button data-face="3">Calendar</button><button data-face="4">Liquid</button><button data-face="5">Blush</button><button data-face="6">Weather</button><button data-face="9">World</button><button data-face="10">Modular</button><button data-face="11">Night</button><button data-face="12">Night Glass</button><button data-face="13">Night Curve</button><button data-face="7">Playful</button><button data-face="0">Minimal</button>
+  </div>
+  <button class="orange-meta" data-view="focus" aria-label="Open focus timer"><svg><use href="#i-sunrise"/></svg><span id="orange-sub">25:00</span></button>
+  <div id="stacked-clock"><span id="stacked-hours">13</span><span id="stacked-minutes">:34</span></div>
+  <div id="big-clock" class="big-clock"><div id="big-clock-time">1:23</div><div id="big-clock-meta" class="big-clock-meta"></div></div>
+  <div id="analog-clock" class="analog-clock"><div class="clock-12">12</div><div class="clock-3">3</div><div class="clock-6">6</div><div class="clock-9">9</div><div id="hour-hand" class="hand hour"></div><div id="minute-hand" class="hand minute"></div><div id="second-hand" class="hand second"></div><div class="clock-center"></div><div id="green-date" class="green-date">FRI 18</div></div>
+  <div id="calendar-clock" class="calendar-clock"><div class="cal-top"><span id="cal-month">December 2026</span><span id="cal-time">14:59</span></div><div id="cal-grid" class="cal-grid"></div></div>
+  <div id="liquid-clock" class="liquid-clock"><img src="/wallpapers/unsplash-pastel-mesh.jpg" alt="" class="face-bg"><div class="liquid-stack"><span id="liquid-hours">10</span><span id="liquid-minutes">09</span></div></div>
+  <div id="blush-clock" class="blush-clock"><div id="blush-ring" class="blush-ring"></div><div id="blush-hour" class="blush-hand hour"></div><div id="blush-minute" class="blush-hand minute"></div><div id="blush-second" class="blush-hand second"></div><div class="blush-center"></div></div>
+  <div id="sky-clock" class="sky-clock"><img src="/wallpapers/unsplash-alpine-peak.jpg" alt="" class="face-bg"><div class="sky-top"><div><div class="sky-cond"><svg><use href="#i-cloud"/></svg><span id="sky-host">Partly Cloudy</span></div><div id="sky-status" class="sky-sub">Desktop connected</div></div><span id="sky-time" class="sky-time">14:59</span></div><div class="sky-hero"><span id="sky-temp">--°</span><small id="sky-city">LOADING WEATHER</small><div id="sky-hl" class="sky-hl"></div></div><div id="sky-forecast" class="sky-forecast"></div><div class="sky-bar"><div><span>VISIBILITY</span><strong id="sky-vis">-- km</strong></div><div><span>WIND</span><strong id="sky-wind">-- km/h</strong></div><div><span>HUMIDITY</span><strong id="sky-hum">--%</strong></div><div><span>SUNSET</span><strong id="sky-sun">--:--</strong></div></div></div>
+  <div id="playful-clock" class="playful-clock"><div id="playful-day" class="playful-day">FRIDAY</div><div class="playful-stage"><span id="playful-date">18</span><svg class="playful-art" viewBox="0 0 220 220" aria-hidden="true"><g stroke="#111" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="78" cy="148" rx="34" ry="44" fill="#fff"/><path d="M50 184c-8 4-10 14-2 16h26c6 0 8-8 2-12" fill="#fff"/><path d="M96 184c8 4 10 14 2 16H78" fill="#fff"/><circle cx="72" cy="84" r="34" fill="#fff"/><ellipse cx="42" cy="82" rx="14" ry="26" fill="#18191c"/><circle cx="96" cy="76" r="5" fill="#18191c" stroke="none"/><circle cx="68" cy="72" r="3.5" fill="#18191c" stroke="none"/><path d="M52 114c12 8 28 8 40 0" fill="none" stroke="#eb3d4f" stroke-width="8"/><circle cx="152" cy="142" r="24" fill="#f7c838"/><path d="M174 136l14-4-11 10" fill="#f7c838"/><circle cx="160" cy="136" r="3" fill="#18191c" stroke="none"/><path d="M148 166v14M158 166v14" fill="none"/></g></svg></div><span id="playful-time" class="playful-time">14:59</span></div>
+  <div id="hub-clock" class="hub-clock">
+    <div class="hub-date"><div class="hub-dow-line"><span id="hub-dow" class="hub-dow">Sun</span> <span id="hub-mon" class="hub-mon">Dec</span></div><div id="hub-day" class="hub-day">20</div></div>
+    <div class="hub-dial-wrap"><svg id="hub-dial-svg" class="hub-dial-svg" viewBox="0 0 220 220" aria-hidden="true"></svg><div id="hub-hour" class="hub-hand hour"></div><div id="hub-minute" class="hub-hand minute"></div><div id="hub-second" class="hub-hand second"></div><div class="hub-hub"></div></div>
+    <div class="hub-tiles">
+      <button class="hub-tile" data-hub-shortcut="browser"><svg><use href="#i-browser"/></svg><span>Browser</span></button>
+      <button class="hub-tile" data-hub-shortcut="files"><svg><use href="#i-files"/></svg><span>Files</span></button>
+      <button class="hub-tile" data-hub-shortcut="calculator"><svg><use href="#i-calculator"/></svg><span>Calculator</span></button>
+      <button class="hub-tile" data-hub-shortcut="notepad"><svg><use href="#i-note"/></svg><span>Notepad</span></button>
+    </div>
+    <div class="hub-weather">
+      <div class="hub-city-row"><span id="hub-city">Local Weather</span></div>
+      <div id="hub-temp" class="hub-temp">--°</div>
+      <div class="hub-cond-row"><svg><use href="#i-cloud"/></svg><span id="hub-cond">Loading...</span></div>
+    </div>
+  </div>
+  <div id="world-clock" class="world-clock"></div>
+  <div id="modular-clock" class="modular-clock"></div>
+  <div id="night-clock" class="night-clock"><div id="night-time" class="night-time">11:45</div><div id="night-date" class="night-date">Sunday, December 20</div></div>
+  <div id="nightglass-clock" class="nightglass-clock"><div class="ng-orb"></div><div class="ng-card"><div id="ng-time" class="ng-time">11:45</div><div class="ng-meta"><span id="ng-ap" class="ng-ap">PM</span><span id="ng-date">Sunday, December 20</span></div></div></div>
+  <div id="nightcurve-clock" class="nightcurve-clock"><div class="nc-card"><svg class="nc-svg" viewBox="0 0 800 420" aria-label="Night Curve Clock"><defs><linearGradient id="nc-grad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff" stop-opacity=".95"/><stop offset="65%" stop-color="#ffd4cb" stop-opacity=".86"/><stop offset="100%" stop-color="#ff7a70" stop-opacity=".78"/></linearGradient><path id="nc-p1" d="M 110,98 Q 400,20 690,98"/><path id="nc-p2" d="M 28,342 Q 400,152 772,342"/></defs><text fill="rgba(220,214,255,.72)" font-size="22" font-weight="700" letter-spacing="4" text-anchor="middle"><textPath id="nc-arc-top" href="#nc-p1" startOffset="50%">SUNDAY · DEC 20</textPath></text><text fill="url(#nc-grad)" font-size="228" font-weight="700" letter-spacing="-6" text-anchor="middle"><textPath id="nc-arc-time" href="#nc-p2" startOffset="50%">11:45</textPath></text></svg><div id="nc-ap" class="nc-ap">NIGHT · PM</div></div></div>
+  <div id="clock-caption" class="face-caption">A little time for yourself.</div>
+</section>
+<section id="page-photos" class="page">
+  <img id="photo-background" src="/wallpapers/unsplash-starry-alp.jpg" alt="Your photo">
+  <div id="photo-time">13:34</div>
+  <img id="photo-foreground" alt="" style="display:none">
+  <div class="photo-caption"><span id="photo-date"></span><div class="photo-actions"><button id="photo-next-btn" type="button" class="photo-lib-btn">Next Photo</button><button id="open-wallpaper-lib" type="button" class="photo-lib-btn">Wallpaper Library</button><button id="photo-nav-btn" type="button" class="photo-lib-btn">Menu</button></div><span id="photo-hint">Curated &amp; local photos</span></div>
+</section>
+<section id="page-music" class="page">
+  <div id="music-backdrop"></div>
+  <div class="music-topbar">
+    <button class="glass-pill glass-icon" id="music-nav-pill" aria-label="Show navigation"><svg><use href="#i-home"/></svg></button>
+    <div class="glass-pill glass-pair"><button data-volume="down" aria-label="Volume down">−</button><button data-volume="mute" class="music-speaker" aria-label="Mute or unmute"><svg><use href="#i-speaker"/></svg><span id="vol-label"></span></button><button data-volume="up" aria-label="Volume up">+</button><button id="music-expand-btn" aria-label="Toggle full lyrics">↗</button><button id="music-close-btn" aria-label="Exit or Menu">×</button></div>
+  </div>
+  <div class="music-stage">
+    <div class="music-art-wrap">
+      <div class="music-art">
+        <img id="album-full" alt="" style="display:none">
+        <svg class="art-placeholder"><use href="#i-music"/></svg>
+      </div>
+      <div class="music-copy">
+        <div class="music-meta">
+          <div class="music-titles">
+            <span class="overline" id="music-album-label">NOW PLAYING</span>
+            <h1 id="music-title">Nothing playing yet</h1>
+            <p id="music-artist">Play something in Spotify, a browser, or another Windows media app.</p>
+          </div>
+          <button class="music-more" id="music-full-lyrics" aria-label="Full screen lyrics"><svg><use href="#i-lyrics"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div id="music-viz" class="music-viz" aria-label="Ambient beat motion"></div>
+    <div class="music-controls">
+      <div id="music-progress-hit" class="music-progress"><div id="music-progress-fill"></div></div>
+      <div class="music-timeline"><span id="music-elapsed">0:00</span><span id="music-duration">--:--</span></div>
+      <div class="transport">
+        <button id="lyrics-toggle" class="transport-aux" aria-label="Toggle lyrics"><svg><use href="#i-lyrics"/></svg></button>
+        <button id="media-shuffle" class="transport-aux" data-media="shuffle" aria-label="Shuffle" hidden><svg><use href="#i-shuffle"/></svg></button>
+        <button data-media="previous" aria-label="Previous track"><svg><use href="#i-prev"/></svg></button>
+        <button class="media-toggle" aria-label="Play or pause music"><svg><use href="#i-play"/></svg></button>
+        <button data-media="next" aria-label="Next track"><svg><use href="#i-next"/></svg></button>
+        <button id="media-repeat" class="transport-aux" data-media="repeat" aria-label="Repeat" hidden><svg><use href="#i-repeat"/></svg></button>
+        <button class="transport-aux" data-view="home" aria-label="Dashboard"><svg><use href="#i-home"/></svg></button>
+      </div>
+      <span id="music-status" role="status">Audio plays on your desktop.</span>
+    </div>
+  </div>
+  <div id="music-lyrics" aria-label="Lyrics"><div id="music-full-head" class="music-full-head"><span id="music-full-meta">Now Playing</span><div class="music-full-acts"><button id="music-full-play" class="media-toggle" type="button" aria-label="Play or pause"><svg><use href="#i-play"/></svg></button><button id="music-full-back" type="button">Split View</button><button id="music-full-nav" type="button">Menu</button></div></div><div id="lyrics-scroll"><div id="lyrics-list" class="lyrics-list"></div></div><div class="lyrics-offset"><button id="lyric-live" type="button">Live</button><button id="lyric-slower" title="Delay lyrics">−0.25s</button><span id="lyric-offset-val">+2.75s</span><button id="lyric-faster" title="Advance lyrics">+0.25s</button><button id="lyric-size-btn" title="Lyric size">Aa</button><button id="lyric-nav-btn" type="button">Menu</button></div></div>
+</section>
+<section id="page-robot" class="page">
+  <div id="desk-robot-speech" class="robot-speech">Hi! Tap me for cute gestures ♪</div>
+  <div class="robot-stage"><canvas id="desk-robot-canvas"></canvas></div>
+  <div class="robot-bar" id="desk-robot-bar">
+    <button id="desk-robot-style" type="button" style="background:rgba(59,240,255,.22);border-color:rgba(59,240,255,.45);color:#aef9ff">Bot: EMO</button>
+    <button class="selected" data-drg="auto" type="button">Live Auto</button>
+    <button data-drg="wave" type="button">Wave</button>
+    <button data-drg="love" type="button">Love ♥</button>
+    <button data-drg="dance" type="button">Dance ♪</button>
+    <button data-drg="wink" type="button">Wink</button>
+    <button data-drg="sparkle" type="button">Sparkle ★</button>
+    <button data-drg="sleepy" type="button">Sleepy</button>
+    <button id="desk-robot-nav" type="button">Menu</button>
+  </div>
+</section>
+<section id="page-focus" class="page">
+  <div class="focus-mode-tabs"><button class="selected" data-ftab="timer">Focus</button><button data-ftab="stopwatch">Stopwatch</button></div>
+  <div id="focus-timer-pane" class="focus-pane">
+    <div class="focus-ring-wrap"><svg class="focus-ring" viewBox="0 0 260 260" aria-hidden="true"><circle class="focus-ring-bg" cx="130" cy="130" r="118"/><circle id="focus-ring-fg" class="focus-ring-fg" cx="130" cy="130" r="118"/></svg><div class="focus-center"><div class="focus-heading"><svg><use href="#i-focus"/></svg><span id="focus-label">A little focus goes a long way.</span></div><div id="focus-time">25:00</div></div></div>
+    <div class="focus-presets"><button data-duration="25" class="selected">25m</button><button data-duration="50">50m</button><button data-duration="5">5m</button><button data-duration="15">15m</button><button id="focus-custom-btn" type="button">Custom</button></div>
+    <div class="focus-actions"><button id="focus-toggle">Start focus</button><button id="focus-reset">Reset</button></div>
+  </div>
+  <div id="focus-sw-pane" class="focus-pane" hidden>
+    <div id="sw-time" class="sw-time">00:00.0</div>
+    <div class="focus-actions"><button id="sw-toggle">Start</button><button id="sw-reset">Reset</button></div>
+  </div>
+</section>
+<section id="page-notes" class="page">
+  <div class="notes-header"><div><span class="overline">WORKSPACE</span><h1>Notes &amp; Tasks</h1></div><div class="notes-tabs"><button class="selected" data-ntab="note">Notes</button><button data-ntab="tasks">Checklist</button></div></div>
+  <div id="note-pane" class="note-pane"><textarea id="desk-note" maxlength="2000" placeholder="What's on your mind?"></textarea><span id="note-saved">Saved on your desktop</span><p class="note-hint">Swipe down-to-up for navigation. Saved automatically on desktop &amp; tablet.</p></div>
+  <div id="tasks-pane" class="tasks-pane" hidden><div class="task-add"><input id="todo-input" type="text" maxlength="160" placeholder="Add a checklist item or reminder..."><button id="todo-add" type="button">Add</button></div><div id="todo-list" class="todo-list"></div></div>
+</section>
+<section id="page-apps" class="page">
+  <div id="apps-backdrop" class="apps-backdrop"></div>
+  <div class="apps-deck-wrap">
+    <div class="apps-grid" id="apps-grid">
+      <button class="app-item" data-shortcut="browser"><div class="app-icon ic-browser" style="background:#fff"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="13" fill="#34a853" stroke="none"/><path d="M18 5a13 13 0 0 1 11.3 6.5H18Z" fill="#ea4335" stroke="none"/><path d="M29.3 11.5A13 13 0 0 1 18 31l5.6-9.8Z" fill="#fbbc05" stroke="none"/><circle cx="18" cy="18" r="6.5" fill="#fff" stroke="none"/><circle cx="18" cy="18" r="4.8" fill="#4285f4" stroke="none"/></svg></div><span>Browser</span></button>
+      <button class="app-item" data-shortcut="files"><div class="app-icon ic-files"><svg viewBox="0 0 36 36"><path d="M6 12a3 3 0 0 1 3-3h6l3 3h9a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3Z" fill="#2589f5" stroke="none"/><rect x="6" y="14" width="24" height="14" rx="3" fill="#52a8ff" stroke="none"/></svg></div><span>File Explorer</span></button>
+      <button class="app-item" data-shortcut="chatgpt"><div class="app-icon ic-chatgpt"><svg viewBox="0 0 36 36"><g fill="none" stroke="#fff" stroke-width="2.1"><circle cx="18" cy="11.5" r="4.5"/><circle cx="24" cy="15.5" r="4.5"/><circle cx="21.5" cy="22.5" r="4.5"/><circle cx="14.5" cy="22.5" r="4.5"/><circle cx="12" cy="15.5" r="4.5"/></g></svg></div><span>ChatGPT</span></button>
+      <button class="app-item" data-shortcut="antigravity"><div class="app-icon ic-anti"><svg viewBox="0 0 36 36"><path d="M18 7 27 27l-9-5-9 5Z" fill="#fff" stroke="none"/><ellipse cx="18" cy="19" rx="12" ry="4.5" transform="rotate(-18 18 19)" fill="none" stroke="#5ce1e6" stroke-width="2"/></svg></div><span>Antigravity</span></button>
+      <button class="app-item" data-shortcut="gemini"><div class="app-icon ic-gemini"><svg viewBox="0 0 36 36"><defs><linearGradient id="gemg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#60a5fa"/><stop offset="1" stop-color="#c084fc"/></linearGradient></defs><path d="M18 6c0 6.6 5.4 12 12 12-6.6 0-12 5.4-12 12 0-6.6-5.4-12-12-12 6.6 0 12-5.4 12-12Z" fill="url(#gemg)" stroke="none"/></svg></div><span>Gemini</span></button>
+      <button class="app-item" data-shortcut="claude"><div class="app-icon ic-claude" style="background:#faf6f0"><svg viewBox="0 0 36 36"><g stroke="#d97757" stroke-width="2.4" stroke-linecap="round"><path d="M18 7v22M7 18h22M10.2 10.2l15.6 15.6M25.8 10.2 10.2 25.8"/></g></svg></div><span>Claude</span></button>
+      <button class="app-item" data-shortcut="youtube"><div class="app-icon ic-yt" style="background:#fff"><svg viewBox="0 0 36 36"><rect x="5" y="9.5" width="26" height="17" rx="5" fill="#ff0000" stroke="none"/><polygon points="15,13.5 23,18 15,22.5" fill="#fff" stroke="none"/></svg></div><span>YouTube</span></button>
+      <button class="app-item" data-shortcut="elivate"><div class="app-icon ic-elivate"><svg viewBox="0 0 36 36"><path d="M10 25h16M11 19h11M12 13h14M23 9l4 4-4 4" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div><span>Elivate.in</span></button>
+      <button class="app-item" data-shortcut="calculator"><div class="app-icon ic-calc"><svg viewBox="0 0 36 36"><circle cx="12" cy="12" r="2.2" fill="#fff" stroke="none"/><circle cx="18" cy="12" r="2.2" fill="#fff" stroke="none"/><circle cx="24" cy="12" r="2.2" fill="#ff9f0a" stroke="none"/><circle cx="12" cy="19" r="2.2" fill="#fff" stroke="none"/><circle cx="18" cy="19" r="2.2" fill="#fff" stroke="none"/><circle cx="24" cy="19" r="2.2" fill="#ff9f0a" stroke="none"/><rect x="10" y="24" width="10" height="4" rx="2" fill="#fff" stroke="none"/><circle cx="24" cy="26" r="2.4" fill="#ff9f0a" stroke="none"/></svg></div><span>Calculator</span></button>
+      <button class="app-item" data-shortcut="applemusic"><div class="app-icon ic-amusic"><svg viewBox="0 0 36 36"><path d="M15 24V11.5l12-2.5V22" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="12.5" cy="24.5" rx="3.2" ry="2.4" fill="#fff" stroke="none"/><ellipse cx="24.5" cy="22.5" rx="3.2" ry="2.4" fill="#fff" stroke="none"/></svg></div><span>Apple Music</span></button>
+      <button class="app-item" data-shortcut="spotify"><div class="app-icon ic-spotify"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="12.5" fill="#1ed760" stroke="none"/><path d="M12.5 14.8c4.2-1.2 8.8-.8 12.2 1.2M13.5 18.4c3.4-.9 7.2-.6 10 1M14.5 21.8c2.6-.7 5.5-.4 7.7.8" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round"/></svg></div><span>Spotify</span></button>
+      <button class="app-item" data-shortcut="notepad"><div class="app-icon ic-notes"><svg viewBox="0 0 36 36"><rect x="6" y="6" width="24" height="6" rx="2" fill="#ffd60a" stroke="none"/><path d="M9 17h18M9 22h18M9 27h12" stroke="#8e8e93" stroke-width="2"/></svg></div><span>Notepad</span></button>
+    </div>
+    <div class="deck-macros">
+      <button data-shortcut="show_desktop">Show Desktop</button>
+      <button data-shortcut="task_view">Task View</button>
+      <button data-shortcut="screenshot">Screenshot</button>
+      <button data-shortcut="mic_mute">Mic Mute</button>
+      <button data-shortcut="media_mute">PC Audio Mute</button>
+      <button data-shortcut="lock_screen">Lock PC</button>
+    </div>
+  </div>
+</section>
+<section id="page-settings" class="page">
+  <div class="settings-shell">
+    <div class="settings-head"><div><h1>Settings &amp; Personalization</h1><span style="font-size:12px;color:#8e98a8">Designed by Dhruv Aggarwal</span></div><div class="settings-head-actions"><button id="settings-reset" type="button">Restore Defaults</button><button id="settings-apply" type="button" class="primary">Apply</button></div></div>
+    <div id="settings-body" class="settings-body"></div>
+  </div>
+</section>
+</main>
+<nav>
+  <button data-view="home" class="selected"><svg><use href="#i-home"/></svg><span>Home</span></button>
+  <button data-view="clock"><svg><use href="#i-clock"/></svg><span>Clock</span></button>
+  <button data-view="photos"><svg><use href="#i-photo"/></svg><span>Photos</span></button>
+  <button data-view="music"><svg><use href="#i-music"/></svg><span>Music</span></button>
+  <button data-view="robot"><svg><use href="#i-robot"/></svg><span>Robot</span></button>
+  <button data-view="apps"><svg><use href="#i-apps"/></svg><span>Apps</span></button>
+  <button data-view="focus"><svg><use href="#i-focus"/></svg><span>Focus</span></button>
+  <button data-view="notes"><svg><use href="#i-note"/></svg><span>Notes</span></button>
+  <button data-view="settings"><svg><use href="#i-settings"/></svg><span>Settings</span></button>
+</nav>
+<div id="control-center" hidden><div class="cc-head"><strong>Control Center</strong><button id="cc-close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div><div id="cc-body" class="cc-body"></div></div>
+<div id="wallpaper-modal" hidden><div class="cc-head"><strong>Wallpaper Library</strong><div style="display:flex;gap:8px"><button id="wp-menu" type="button">Menu</button><button id="wp-close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div></div><div id="wp-cats" class="wp-cats"></div><div id="wp-grid" class="wp-grid"></div></div>
+<div id="display-options" hidden><div class="display-options-title"><strong>Appearance</strong><button id="display-close" type="button">Done</button></div><label for="display-theme">Theme</label><select id="display-theme"><option value="">Graphite</option><option value="midnight">Midnight</option><option value="orange">Warm Orange</option><option value="cream">Cream (Light)</option><option value="sage">Sage Green</option><option value="ocean">Ocean Blue</option><option value="silver">Silver (Light)</option><option value="blush">Blush Pink</option><option value="champagne">Champagne</option><option value="arctic">Arctic Blue (Light)</option><option value="slate">Slate</option><option value="glass">Blue Glass</option><option value="warm">Warm</option></select><label for="display-layout">Home Layout</label><select id="display-layout"><option value="desk">Desk Dashboard</option><option value="modular">Modular Widgets</option><option value="minimal">Minimal</option><option value="photo">Photo Display</option><option value="custom">Custom Widgets</option></select><label for="display-time">Time format</label><select id="display-time"><option value="auto">Face default</option><option value="12">12-hour</option><option value="24">24-hour</option></select><label for="display-hide">Hide controls after</label><select id="display-hide"><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="20">20 seconds</option><option value="0">Keep visible</option></select></div>
+<div id="dim-veil" aria-hidden="true"></div>
+<div id="toast" role="status"></div>
+</div><script src="/homeview.js"></script></body></html>

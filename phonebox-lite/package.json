@@ -1,0 +1,7 @@
+{
+  "name": "phonebox-desktop-display",
+  "private": true,
+  "scripts": { "test": "playwright test --project=chromium", "test:isolated": "node tests/isolated-ui.cjs" },
+  "dependencies": { "playwright": "1.65.2" },
+  "devDependencies": { "@playwright/test": "1.65.2", "acorn": "8.15.0" }
+}

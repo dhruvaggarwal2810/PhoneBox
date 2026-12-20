@@ -1,0 +1,103 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect your tablet · PhoneBox</title><link rel="icon" href="data:,"><style>
+*{box-sizing:border-box}
+body{margin:0;background:#101217;color:#f5f5f7;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;padding:32px 20px}
+main{max-width:680px;margin:auto}
+small{color:#5ac8fa;letter-spacing:1.6px;font-weight:700;font-size:11px}
+h1{font-size:38px;line-height:1.12;font-weight:700;letter-spacing:-1px;margin:10px 0 14px}
+.card{background:#1c2028;border:1px solid rgba(255,255,255,.1);border-radius:24px;padding:22px 24px;margin:16px 0}
+h2{font-size:18px;font-weight:650;margin:0 0 10px;color:#fff}
+h3{font-size:15px;font-weight:650;margin:16px 0 8px;color:#e5e7eb}
+a{color:#5ac8fa;text-decoration:none}
+.address{font-size:24px;font-weight:650;word-break:break-all}
+.pin{font-size:60px;font-weight:700;letter-spacing:12px;color:#fff;line-height:1.2;font-variant-numeric:tabular-nums}
+p{color:#b8bec8;font-size:14px;margin:0 0 10px}
+button{border:0;border-radius:999px;background:#5ac8fa;color:#0b1017;min-height:44px;padding:0 18px;cursor:pointer;font:inherit;font-size:13px;font-weight:700}
+button:active{opacity:.72}
+input[type="text"],select,input[type="number"]{min-height:42px;background:#101217;border:1px solid rgba(255,255,255,.16);border-radius:12px;color:#fff;padding:8px 12px;font:inherit;margin-right:8px;max-width:100%}
+input[type="range"]{width:100%;accent-color:#5ac8fa}
+#stop,#album-clear,#clear-background,#clear-foreground,#reset-photo-options{background:#2a303c;color:#f5f5f7;margin-left:6px}
+.help{font-size:13px;color:#b8bec8}.help li{margin-bottom:8px}
+summary{cursor:pointer;color:#f5f5f7;font-size:14px;font-weight:600}
+#message,#photo-result,#photo-options-status,#city-result,#custom-sc-status{min-height:20px;color:#30d158;font-size:13px;margin-top:8px}
+label{display:block;color:#e5e7eb;font-size:13px;margin:10px 0 6px}
+.photo-options{margin-top:20px;border-top:1px solid rgba(255,255,255,.1);padding-top:12px}
+#photo-preview{height:200px;position:relative;border-radius:18px;overflow:hidden;background:#101217}
+#preview-photo{position:absolute;width:100%;height:100%;object-fit:cover}
+#preview-time{position:absolute;top:8%;left:0;right:0;text-align:center;font-size:46px;font-weight:700;color:#fff;text-shadow:0 3px 12px rgba(0,0,0,.45)}
+</style></head><body><main>
+<small>PHONEBOX AMBIENT DESK DISPLAY · DESIGNED BY DHRUV AGGARWAL</small>
+<h1>A calm, Apple-inspired<br>companion for your tablet.</h1>
+<p>Runs natively on your HP 7 Plus in lightweight <b>Tablet Mode</b> by default to save desktop CPU &amp; RAM, while streaming PC metrics, Windows music &amp; synced lyrics, weather, notes, and shortcuts over Wi-Fi.</p>
+<div class="card">
+  <h2>1. Open this in the tablet's Browser</h2>
+  <a class="address" href="{{ADDRESS}}">{{ADDRESS}}</a>
+  <p>Connect both devices to the same Wi-Fi. For Chrome full screen with zero top tabs, open Chrome menu → <b>Add to Home screen</b> (uses fullscreen manifest).</p>
+  <h2>2. Enter this pairing code</h2>
+  <div class="pin">{{PIN}}</div>
+  <p>Valid for 15 minutes. Refresh this page for a new code after it expires.</p>
+</div>
+<button id="preview">Preview display</button><button id="stop">Stop companion</button>
+<p id="message"></p>
+
+<div class="card">
+  <h2>Photo Clock &amp; Slideshow Album</h2>
+  <p>Personal photographs remain stored privately in <code>.local</code> on your computer, while curated tablet-optimized wallpapers load from the built-in Wallpaper Library.</p>
+  <label>Single background photo (JPEG or PNG, up to 8 MB)</label><input id="photo-upload" type="file" accept="image/jpeg,image/png">
+  <label>Optional transparent foreground PNG (subject in front of clock)</label><input id="foreground-upload" type="file" accept="image/png">
+  <div style="margin-top:12px"><button id="clear-background" type="button" style="margin-left:0">Clear background</button><button id="clear-foreground" type="button">Clear foreground</button></div>
+  <hr style="border:0;border-top:1px solid rgba(255,255,255,.1);margin:16px 0">
+  <label>Multi-photo slideshow album (select multiple JPEG/PNG files)</label><input id="album-upload" type="file" accept="image/jpeg,image/png" multiple><br>
+  <button id="album-clear" type="button" style="margin-top:10px;margin-left:0">Clear album</button>
+  <p id="photo-result"></p>
+  <div class="photo-options">
+    <h3>Photo appearance</h3>
+    <div id="photo-preview"><img id="preview-photo" src="/wallpapers/preset-city-night.jpg" alt="Wallpaper preview"><span id="preview-time">12:34</span></div>
+    <label for="photo-mode">Source</label><select id="photo-mode"><option value="auto">Automatic (prefer uploaded photo)</option><option value="single">Single photo</option><option value="slideshow">Slideshow</option></select>
+    <label for="photo-interval">Slideshow interval (seconds)</label><input type="number" id="photo-interval" min="5" max="3600" value="30">
+    <label for="photo-x">Horizontal crop position</label><input type="range" id="photo-x" min="0" max="100" value="50">
+    <label for="photo-y">Vertical crop position</label><input type="range" id="photo-y" min="0" max="100" value="50">
+    <label for="photo-shade">Image dimming</label><input type="range" id="photo-shade" min="0" max="70" value="15">
+    <label for="photo-clock">Clock placement</label><select id="photo-clock"><option value="top">Top</option><option value="center">Center</option><option value="bottom">Bottom</option><option value="off">Hidden</option></select>
+    <div style="margin-top:16px"><button id="save-photo-options">Apply appearance</button><button id="reset-photo-options" type="button">Reset</button></div>
+    <p id="photo-options-status" role="status"></p>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Weather Location</h2>
+  <p>Leave blank to auto-detect, or enter your city for the Weather Clock and Home weather tile.</p>
+  <input id="city-input" type="text" value="{{CITY}}" placeholder="Auto-detect (e.g. New Delhi)"><button id="save-city" type="button">Save city</button>
+  <p id="city-result"></p>
+</div>
+
+<div class="card">
+  <h2>Approved Stream Deck Website</h2>
+  <p>Only websites configured directly on your computer can be opened from the tablet.</p>
+  <input id="sc-id" type="text" placeholder="Shortcut ID (e.g. work)" style="width:160px">
+  <input id="sc-url" type="text" placeholder="https://example.com" style="width:280px">
+  <button id="save-custom-sc" type="button">Save URL</button>
+  <p id="custom-sc-status"></p>
+</div>
+
+<p><strong>Gestures on Tablet:</strong> Slide <b>down-to-up</b> from the bottom to reveal the navigation dock, clock face picker, and <b>···</b> control menu. Slide down to return to pure ambient view.</p>
+<details><summary>If the tablet cannot connect</summary><ol class="help"><li>Keep the computer awake and the companion running. Avoid guest Wi-Fi networks that isolate devices.</li><li>Allow Python on Private networks in Windows Security → Firewall &amp; network protection.</li><li>On the tablet, use landscape orientation and add the page to Home screen for full-screen Chrome mode.</li></ol></details>
+</main><script>
+for(const pair of [['photo-upload','background'],['foreground-upload','foreground']]){document.getElementById(pair[0]).onchange=async function(){const file=this.files[0];if(!file)return;const output=document.getElementById('photo-result');output.textContent='Saving photo...';try{const response=await fetch('/api/local/photo/'+pair[1],{method:'POST',headers:{'Content-Type':file.type},body:file});const result=await response.json();output.textContent=response.ok?'Saved. Swipe to Photos on the tablet.':result.error;}catch(error){output.textContent='Could not save the photo.';}};}
+document.getElementById('album-upload').onchange=async function(){const files=Array.from(this.files||[]);if(!files.length)return;const output=document.getElementById('photo-result');let count=0;for(const f of files){output.textContent='Uploading '+f.name+'...';const res=await fetch('/api/local/album',{method:'POST',headers:{'Content-Type':f.type},body:f});if(res.ok)count++;}output.textContent='Added '+count+' photo(s) to slideshow album.';};
+document.getElementById('album-clear').onclick=async function(){const res=await fetch('/api/local/album/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(res.ok)document.getElementById('photo-result').textContent='Album cleared.';};
+document.getElementById('save-city').onclick=async function(){const city=document.getElementById('city-input').value;const res=await fetch('/api/local/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({city})});document.getElementById('city-result').textContent=res.ok?'Weather location updated.':'Could not save city.';};
+document.getElementById('save-custom-sc').onclick=async function(){const id=document.getElementById('sc-id').value.trim(),url=document.getElementById('sc-url').value.trim();const out=document.getElementById('custom-sc-status');if(!id||!url){out.textContent='Enter both an ID and https:// URL.';return;}const r=await fetch('/api/local/shortcuts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({customShortcuts:{[id]:url}})});out.textContent=r.ok?'Saved approved website shortcut.':'Use a valid https:// URL.';};
+const fields=['mode','interval','x','y','shade','clock'];
+function photoValues(){const data={};for(const key of fields){const field=document.getElementById('photo-'+key);data[key]=key==='mode'||key==='clock'?field.value:Number(field.value);}return data;}
+function photoPreview(){const p=photoValues(),image=document.getElementById('preview-photo'),time=document.getElementById('preview-time');image.style.objectPosition=p.x+'% '+p.y+'%';image.style.filter='brightness('+(1-p.shade/100)+')';time.style.display=p.clock==='off'?'none':'block';time.style.top=p.clock==='center'?'35%':p.clock==='bottom'?'63%':'8%';}
+function setPhotoOptions(data){for(const key of fields){if(data[key]!==undefined)document.getElementById('photo-'+key).value=data[key];}photoPreview();}
+for(const key of fields)document.getElementById('photo-'+key).addEventListener('input',photoPreview);
+fetch('/api/local/photo-options').then(r=>r.json()).then(setPhotoOptions).catch(()=>{});
+for(const layer of ['background','foreground'])document.getElementById('clear-'+layer).onclick=async()=>{if(!confirm(layer==='background'?'Clear the background and matching foreground?':'Clear the foreground layer?'))return;const output=document.getElementById('photo-result');try{const r=await fetch('/api/local/photo/clear-'+layer,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});output.textContent=r.ok?'Photo layer cleared.':'Could not clear photo.';if(r.ok&&layer==='background')document.getElementById('preview-photo').src='/wallpapers/preset-city-night.jpg';}catch(_){output.textContent='Could not clear photo.';}};
+const photoOriginal=document.getElementById('preview-photo');const uploaded=new Image();uploaded.onload=()=>{photoOriginal.src=uploaded.src;};uploaded.src='/wallpaper/background';
+document.getElementById('photo-upload').addEventListener('change',function(){if(this.files[0])photoOriginal.src=URL.createObjectURL(this.files[0]);});
+document.getElementById('save-photo-options').onclick=async()=>{const output=document.getElementById('photo-options-status');try{const r=await fetch('/api/local/photo-options',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(photoValues())});output.textContent=r.ok?'Appearance applied.':'Check the values and try again.';}catch(_){output.textContent='Could not save appearance.';}};
+document.getElementById('reset-photo-options').onclick=()=>setPhotoOptions({mode:'auto',interval:30,x:50,y:50,shade:15,clock:'top'});
+document.getElementById('preview').onclick=function(){window.open('/','_blank');};
+document.getElementById('stop').onclick=async function(){try{await fetch('/api/local/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});document.getElementById('message').textContent='The companion has stopped. Run Start PhoneBox Lite.cmd to start it again.';}catch(e){document.getElementById('message').textContent='The companion is already stopped.';}};
+</script></body></html>
