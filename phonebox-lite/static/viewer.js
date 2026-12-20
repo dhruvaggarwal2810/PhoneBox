@@ -823,6 +823,9 @@
                     var ws = document.createElement('span');
                     ws.appendChild(document.createTextNode(item.words[w].text));
                     d.appendChild(ws); spans.push(ws);
+                    if (w + 1 < item.words.length && !/\s$/.test(item.words[w].text)) {
+                        d.appendChild(document.createTextNode(' '));
+                    }
                 }
             } else {
                 var parts = item.text.split(/(\s+)/);
