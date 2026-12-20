@@ -2,7 +2,9 @@
 
 **Designed by Dhruv Aggarwal**
 
-A lightweight, tablet-first ambient desk companion for an **HP 7 Plus (Android 4.2.2 Jelly Bean, API 17, 1024×600)** paired with a Windows desktop companion (`music_agent.exe` + Python NDJSON/HTTP bridge). Renders clocks, 49 local wallpapers, focus timers, desk pets, notes, and music progress natively on the tablet so PC CPU stays near `0%`.
+PhoneBox transforms a Windows desktop + **HP 7 Plus tablet (Android 4.2.2 Jelly Bean, API 17, 1024×600)** into an Apple HomeView / StandBy / Apple Music–inspired smart ambient desk companion.
+
+The native Android client renders clocks, wallpapers, lyrics, desk pets, widgets, focus timers, and animations locally on the tablet so your Windows PC stays quiet (**~90 MB RAM, ~0% CPU, 0 MB Chromium in Native Mode**, down from `434.67 MB` in Browser/Desktop Mode).
 
 ---
 
@@ -10,35 +12,127 @@ A lightweight, tablet-first ambient desk companion for an **HP 7 Plus (Android 4
 
 ![PhoneBox Home Dashboard](docs/previews/01-home.jpg)
 
-| Apple Music & Synced Lyrics | StandBy Night Glass Clock |
+| Apple Music & Word-by-Word Lyrics | StandBy Night Glass Clock |
 | :---: | :---: |
 | ![Music & Synced Lyrics](docs/previews/03-music-lyrics.jpg) | ![Night Glass Clock](docs/previews/02-clock-nightglass.jpg) |
 
-| Stream Deck App Launcher | Interactive Desk Pets (EMO, Eilik & Animals) |
+| Stream Deck App Launcher | Interactive Desk Pets Companion |
 | :---: | :---: |
 | ![Apps Stream Deck](docs/previews/04-apps-deck.jpg) | ![Desk Pet Companion](docs/previews/05-robot-pet.jpg) |
 
 ---
 
-## Features & Architecture
+## Complete Feature Overview
 
-- **[`phonebox-android/`](phonebox-android/) (Native API 17 App — v2.5.1)**
-  - **14 Local Clock Faces:** Orange, Analog Green, Hub, Minimal, Calendar, Glass, Weather, World Clock, Blush, Modular, Playful, Night, Night Glass, and Night Curve.
-  - **49 Offline `1024×600` Wallpapers (`ARGB_8888`):** Bundled inside `assets/wallpapers/` for crystal-clear display and full offline operation with zero laptop load, plus permanent `saved_photos/` storage for personal depth-effect photos & albums.
-  - **Apple Music & Word-by-Word Lyrics:** Adaptive gradient backdrop, seek scrubber, Shuffle/Repeat/Volume controls, `Aa` lyric scaling, Plain/Synced toggle, timing offset, and enhanced word-level sync.
-  - **5 Interactive Desk Pets:** `EMO`, `Eilik`, `Mochi Cat`, `Biscuit Puppy`, and `Boba Panda` with auto-reactions to music playback, focus sessions, and touch petting.
-  - **Stream Deck Launcher:** 12 one-tap Windows shortcuts (Chrome, File Explorer, ChatGPT, Antigravity, Gemini, Claude, YouTube, Elivate.in, Calculator, Apple Music, Spotify, Notepad) with custom rounded vector icons plus system macros.
-  - **Transport & Storage:** Persistent Wi-Fi TCP delta stream + UDP LAN discovery + HTTP fallback + USB ADB support, offline Focus/Notes/To-Do conflict protection, and lazy screen initialization.
-  - Built APK: [`phonebox-android/dist/PhoneBox.apk`](phonebox-android/dist/PhoneBox.apk) (build script: [`build-apk.ps1`](phonebox-android/build-apk.ps1)).
+### 1. Home Screen & Customization (`HomePanel`)
+- **4 Home Layouts:** `Desk 2×2`, `Modular`, `Minimal`, and `Photo` (responsive in both **1024×600 Landscape** and **600×1024 Portrait**).
+- **Live PC Telemetry Tiles:** Real-time CPU %, Memory usage (GB & %), System Drive free GB, and Network download/upload throughput.
+- **Widgets & Controls:** Tick-Ring Hero Clock with Focus shortcut pill, local Photo Showcase tile, Crimson Apple Music card with live album art & play/pause toggle.
+- **Smart Day Routines:** Optional schedule-aware `Morning`, `Work`, `Evening`, and `Night` mode adaptation + 7 color themes (`Midnight`, `Silver`, `Cream`, `Ocean`, `Sage`, `Warm`, `Blush`).
 
-- **[`phonebox-lite/`](phonebox-lite/) (Windows Companion & Browser Fallback)**
-  - Compiled `.NET 4` `music_agent.exe` (`~44 MB`, `0%` idle CPU) + Python companion (`server.py`, `native_bridge.py`, `media.py`), suspending SMTC polling on non-media ambient screens and shutting down Chromium when running Native Tablet Mode.
-  - Includes ES5 Browser Fallback (`static/`), pairing setup page (`/setup`), 1-click [`PhoneBox Control.ps1`](phonebox-lite/PhoneBox%20Control.ps1), [`allow-firewall.ps1`](phonebox-lite/allow-firewall.ps1), and Python + Playwright test suites (`tests/`).
+### 2. 14 Standalone Clock Faces (`ClockCanvasView`)
+- **Minimal / Bold:** `Orange` stacked hours, `Minimal`, `Modular` (time + weather + music + focus), `Hub` (date + analog dial + shortcuts + weather).
+- **Analog & Artistic:** `Analog` (`Green` classic sweep), `Blush` angled dial, `Playful` seasonal illustration.
+- **Utility & Atmospheric:** `Calendar` (full monthly grid), `Weather` (`Sky` with temp, H/L, humidity, wind, sunset), `World` (New Delhi, London, Tokyo, New York).
+- **Glass & Low-Light Night Faces:** `Liquid` (`Glass`), `Night` (ultra-dark red numerals), `Night Glass` (frosted glass orb clock), and `Night Curve` (arched gradient display).
+- Supports **12h / 24h**, software night dimming (`Night / Dim / Dark`), and wallpaper backdrops calculated **100% locally** on the tablet.
+
+### 3. Photos & Depth Wallpapers (`PhotosPanel` & `AssetCache`)
+- **49 Built-in `1024×600` Wallpapers:** Stored directly inside the Android APK (`assets/wallpapers/`, 4:4:4 crisp JPEG + **32-bit `ARGB_8888`** decoding) — works **100% offline with zero laptop usage**.
+- **Categories & Slideshow:** Filter by `All`, `Nature`, `Sky`, `Flowers`, `Glass`, `City`, `Abstract`, `Ocean`, `Minimal`, and `Album`, plus 20-second slideshow timer.
+- **Depth Clock & Personal Albums:** Supports desktop-uploaded personal background photos + transparent PNG foreground depth cutouts rendered in front of the clock numerals, permanently saved in `saved_photos/` on tablet flash.
+
+### 4. Music Player & Word-by-Word Synced Lyrics (`MusicPanel`)
+- **Windows SMTC Integration (`music_agent.exe`):** Compiled `.NET 4` WinRT helper reads Windows playing track metadata, timeline position, CoreAudio master volume/mute, shuffle, repeat, and late-loading album artwork (`44 MB` RAM, suspended automatically on non-media tabs).
+- **Apple Music Split UI:** Blurred/tinted adaptive background sampled from artwork, rounded art card, custom capsule seek bar, real-time equalizer bars, Shuffle/Repeat/Prev/Play-Pause/Next & Volume `− / Mute / +`.
+- **Interactive Lyrics:** Cached locally per track (`lyrics_cache`), auto-scrolls with stale-response protection, supports **word-by-word highlight** (`words` timing), tap-any-line to seek, `Aa` font scaling (`S / M / L`), `Plain / Sync` toggle, manual timing offset (`±0.25s`), manual reload, and full-screen expanded lyrics.
+
+### 5. 5 Interactive Desk Pets (`RobotCanvasView`)
+- Switch anytime between **EMO** (skateboard cube robot), **Eilik** (tabletop companion), **Mochi Cat**, **Biscuit Puppy**, and **Boba Panda**.
+- Autonomous idle blinking/floating + live reactions to music beats, active focus sessions, manual gestures (`Auto`, `Wave`, `Love ♥`, `Dance ♪`, `Sparkle ★`, `Sleepy`), and touch petting with floating particles & speech bubbles.
+- Permanent top-right `Menu · Pets` button + swipe/tap dock reveal so navigation is never hidden.
+
+### 6. Stream Deck App Launcher (`AppsPanel`)
+- **12 Authentic Vector-Icon Tiles:** Chrome Browser, Windows File Explorer, ChatGPT, Antigravity, Google Gemini, Claude, YouTube, Elivate.in, Calculator, Apple Music, Spotify, and Notepad (with `"Designed by Dhruv Aggarwal"` branding).
+- **System Macros:** One-tap `Desktop`, `Task View`, `Mic Mute`, `PC Mute`, and `Lock PC` protected by 64-char pairing-key validation & command allow-lists.
+
+### 7. Focus Timer, Notes & Checklist (`FocusPanel` & `NotesPanel`)
+- **Deadline-Persisted Focus Timer:** `25m`, `50m`, `5m`, and `15m` presets synchronized between PC and tablet.
+- **Offline Queue Protection:** Notes, To-Do checklist items, and Focus edits made while disconnected set pending flags (`note_pending`, `todos_pending`, `focus_pending`) and flush cleanly upon reconnect instead of being overwritten.
+
+### 8. Dual-Mode Tablet-First Architecture & Transport (`SyncEngine` & `native_bridge.py`)
+- **Zero-Config Networking:** UDP LAN/Hotspot broadcast auto-discovery (`8781`), persistent Wi-Fi TCP NDJSON delta push stream (`8781`), HTTP `/api/lite` compatibility fallback (`8780`), and optional USB ADB forwarding (`connect-usb.ps1` / `adb forward tcp:8783`).
+- **Performance Modes:** `Eco`, `Balanced`, and `Visual` animation scaling, plus `3-thread` bounded decode pool and lazy tab creation in `MainActivity`.
+- **Browser Fallback:** Full ES5 web fallback (`viewer.html` + `homeview.html`) runs on legacy browsers or previews Desktop Mode at `http://127.0.0.1:8780/`.
 
 ---
 
-## Quick Start
+## Measured PC Resource Footprint
 
-1. Run `phonebox-lite\Start PhoneBox Lite.cmd` (or `python phonebox-lite\server.py --port 8780`).
-2. On your Android tablet, download `http://<PC-IP>:8780/download/PhoneBox.apk` (or open `http://<PC-IP>:8780/` in Browser Fallback mode) and enter the 6-digit pairing PIN shown in Setup.
-3. Run `phonebox-lite\allow-firewall.ps1` once as Administrator if Windows Firewall blocks Private Wi-Fi traffic on ports `8780`/`8781`.
+| Mode | Measured Companion RAM | Measured CPU (2s avg) | Notes |
+| --- | ---: | ---: | --- |
+| Legacy Browser / Desktop Chromium Mode | `434.67 MB` | Continuous render/capture | Headless Chromium renderer + JPEG frames |
+| Native Companion v2.3.0 (`server.py` + `music.ps1`) | `160.50 MB` | `0.30%` | PowerShell WinRT host (~112 MB alone) |
+| **Native Companion v2.5.1 (`server.py` + `music_agent.exe`)** | **`90.18 MB`** | **`0.00%`** | `46.02 MB` Python + `44.16 MB` `.NET 4` helper (`0 MB` Chromium) |
+| **Offline Tablet Only** (PC app stopped) | **`0 MB`** | **`0.00%`** | Clocks, 49 photos, 5 pets, Focus & Notes work offline |
+
+---
+
+## Repository Contents
+
+```text
+PhoneBox/
+├── README.md                          # Project overview, previews & documentation
+├── .gitignore                         # Excludes .local/, build/, node_modules/, *.jks, logs
+├── docs/previews/                     # Verified UI screenshots shown above (01..05 .jpg)
+│
+├── phonebox-android/                  # Native Android API 17 Java Application (v2.5.1)
+│   ├── AndroidManifest.xml            # versionCode 26 (2.5.1), minSdk 17, targetSdk 28
+│   ├── build-apk.ps1                  # aapt2 + javac 8 + d8 + zipalign + apksigner pipeline
+│   ├── connect-usb.ps1                # Optional USB ADB tunnel helper (tcp:8783)
+│   ├── dist/PhoneBox.apk              # Signed v1/v2/v3 APK (~7.43 MB w/ offline photos)
+│   ├── assets/wallpapers/             # 49 crisp 1024x600 wallpapers + catalog.json
+│   ├── res/                           # Adaptive icons & dark Material theme resources
+│   └── src/main/java/com/phonebox/lite/
+│       ├── MainActivity.java          # Fullscreen ambient lifecycle, lazy tabs & dock gestures
+│       ├── SyncEngine.java            # UDP discovery, TCP NDJSON stream, HTTP fallback & sync queue
+│       ├── AssetCache.java            # Bundled asset reader, saved_photos/, 32-bit LRU decoder
+│       ├── ClockCanvasView.java       # 14 local hardware-accelerated Canvas clock faces
+│       ├── RobotCanvasView.java       # 5 animated desk pets & particle system
+│       └── DashboardViews.java        # Home, Photos, Music/Lyrics, Apps (vector logos), Focus, Notes, Settings
+│
+└── phonebox-lite/                     # Lightweight Windows Companion & Web Fallback
+    ├── server.py                      # HTTP server, WindowsStats, LRCLIB synced lyrics, migration & catalog
+    ├── native_bridge.py               # UDP beacon (8781), TCP NDJSON delta broadcaster & USB bridge
+    ├── media.py                       # Media subprocess manager with passive peek & SMTC auto-suspend
+    ├── music_agent.cs / .exe          # Compiled .NET 4 WinRT SMTC & CoreAudio volume bridge (~44 MB)
+    ├── music.ps1                      # PowerShell fallback SMTC helper
+    ├── renderer.py / render-worker.js # On-demand Playwright Chromium Desktop Mode fallback renderer
+    ├── Start PhoneBox Lite.cmd        # Double-click Windows launcher
+    ├── PhoneBox Control.ps1 / .vbs    # Dark desktop start/stop controller UI
+    ├── allow-firewall.ps1             # Opens Windows Firewall TCP 8780/8781 & UDP 8781 (Private)
+    ├── static/                        # ES5 Tablet WebView UI (viewer.html/js), Desktop Home (homeview), Setup UI & wallpapers
+    └── tests/                         # 18 Python unit/integration tests + 22 Playwright (Chromium + WebKit) tests
+```
+
+---
+
+## Quick Start & Build
+
+### Run on Windows + Android Tablet
+1. Launch `phonebox-lite\Start PhoneBox Lite.cmd` (or `python phonebox-lite\server.py --port 8780`).
+2. Run `phonebox-lite\allow-firewall.ps1` once as Administrator if Windows Firewall blocks local Wi-Fi traffic on Private networks.
+3. On your tablet, open `http://<PC-IP>:8780/download/PhoneBox.apk` to install the native APK (or open `http://<PC-IP>:8780/` for the Browser Fallback UI) and pair with the 6-digit PIN from Setup.
+
+### Rebuild APK & Run Tests
+```powershell
+# Rebuild signed Android API 17 APK (dist\PhoneBox.apk)
+powershell -ExecutionPolicy Bypass -File .\phonebox-android\build-apk.ps1
+
+# Run backend + native bridge unit tests (18 tests)
+cd .\phonebox-lite
+python -m unittest discover -s tests -p "test_*.py" -v
+
+# Run Playwright fallback browser tests (22 tests)
+npx playwright test --reporter=list
+```
