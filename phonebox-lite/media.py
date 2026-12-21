@@ -17,7 +17,7 @@ class Media:
         self.state_lock = threading.Lock()
         self.stop = threading.Event()
         self.wake = threading.Event()
-        self.active_until = time.monotonic() + 20.0
+        self.active_until = 0.0
         self.last_sig = ""
         self.seq = 0
         self.use_ps_fallback = False

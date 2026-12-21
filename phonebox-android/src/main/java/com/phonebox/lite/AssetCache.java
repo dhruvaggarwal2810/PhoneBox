@@ -45,7 +45,7 @@ public final class AssetCache {
             protected int sizeOf(String key, Bitmap value) {
                 if (value == null) return 1;
                 if (Build.VERSION.SDK_INT >= 19) {
-                    return value.getAllocationByteCount() / 1024;
+                    return Api19Compat.bitmapByteCount(value) / 1024;
                 }
                 return (value.getRowBytes() * value.getHeight()) / 1024;
             }
@@ -178,6 +178,7 @@ public final class AssetCache {
             int inSample = 1;
             int h = opts.outHeight;
             int w = opts.outWidth;
+            if (h <= 0 || w <= 0) return null;
             if (h > reqH || w > reqW) {
                 int halfH = h / 2;
                 int halfW = w / 2;
@@ -297,16 +298,32 @@ public final class AssetCache {
         if (b != null) for (File f : b) f.delete();
     }
 
-    @SuppressWarnings("deprecation")
     public long getAvailableStorageBytes() {
         try {
             StatFs sf = new StatFs(diskDir.getAbsolutePath());
             if (Build.VERSION.SDK_INT >= 18) {
-                return sf.getAvailableBlocksLong() * sf.getBlockSizeLong();
+                return Api18Compat.availableBytes(sf);
             }
-            return (long) sf.getAvailableBlocks() * (long) sf.getBlockSize();
+            return availableBytesLegacy(sf);
         } catch (Throwable t) {
             return -1L;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static long availableBytesLegacy(StatFs sf) {
+        return (long) sf.getAvailableBlocks() * (long) sf.getBlockSize();
+    }
+
+    private static final class Api18Compat {
+        static long availableBytes(StatFs sf) {
+            return sf.getAvailableBlocksLong() * sf.getBlockSizeLong();
+        }
+    }
+
+    private static final class Api19Compat {
+        static int bitmapByteCount(Bitmap b) {
+            return b.getAllocationByteCount();
         }
     }
 

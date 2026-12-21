@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -67,7 +68,7 @@ public final class SyncEngine {
     private final AssetCache cache;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService netExec = Executors.newFixedThreadPool(3);
-    private final List<Listener> listeners = new ArrayList<Listener>();
+    private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<Listener>();
 
     private volatile boolean running = false;
     private volatile boolean connected = false;
@@ -164,23 +165,26 @@ public final class SyncEngine {
     }
 
     private void loadLocalState() {
-        serverIp = sanitizeHost(prefs.getString("server_ip", ""));
-        httpPort = prefs.getInt("http_port", 8780);
-        streamPort = prefs.getInt("stream_port", 8781);
-        pairingKey = prefs.getString("pairing_key", "");
-        pcHostname = prefs.getString("pc_host", "Desktop PC");
-        connModePref = prefs.getString("conn_mode", "wifi");
-        perfMode = prefs.getString("perf_mode", "balanced");
-        noteText = prefs.getString("note_text", "");
-        focusDuration = prefs.getLong("focus_dur", 1500);
-        focusLeft = prefs.getLong("focus_left", 1500);
-        focusEndMs = prefs.getLong("focus_end", 0L);
-        focusUpdatedMs = prefs.getLong("focus_updated", 0L);
-        weatherAvailable = prefs.getBoolean("weather_ok", false);
-        weatherTemp = prefs.getInt("weather_temp", 0);
-        weatherCond = prefs.getString("weather_cond", "");
-        weatherCity = prefs.getString("weather_city", "");
-        weatherSunset = prefs.getString("weather_sunset", "--:--");
+        try {
+            serverIp = sanitizeHost(prefs.getString("server_ip", ""));
+            httpPort = prefs.getInt("http_port", 8780);
+            streamPort = prefs.getInt("stream_port", 8781);
+            pairingKey = prefs.getString("pairing_key", "");
+            pcHostname = prefs.getString("pc_host", "Desktop PC");
+            connModePref = prefs.getString("conn_mode", "wifi");
+            perfMode = prefs.getString("perf_mode", "balanced");
+            noteText = prefs.getString("note_text", "");
+            focusDuration = prefs.getLong("focus_dur", 1500);
+            focusLeft = prefs.getLong("focus_left", 1500);
+            focusEndMs = prefs.getLong("focus_end", 0L);
+            focusUpdatedMs = prefs.getLong("focus_updated", 0L);
+            weatherAvailable = prefs.getBoolean("weather_ok", false);
+            weatherTemp = prefs.getInt("weather_temp", 0);
+            weatherCond = prefs.getString("weather_cond", "");
+            weatherCity = prefs.getString("weather_city", "");
+            weatherSunset = prefs.getString("weather_sunset", "--:--");
+        } catch (Throwable ignored) {
+        }
         horoscopeSign = "scorpio";
         try {
             String hj = prefs.getString("horoscope_json", "");
@@ -504,10 +508,16 @@ public final class SyncEngine {
                             break;
                         }
                     }
-                } catch (Exception ignored) {
+                } catch (Throwable ignored) {
                 } finally {
-                    if (ds != null) ds.close();
-                    if (mLock != null && mLock.isHeld()) mLock.release();
+                    if (ds != null) {
+                        try { ds.close(); } catch (Throwable ignored) {}
+                    }
+                    if (mLock != null) {
+                        try {
+                            if (mLock.isHeld()) mLock.release();
+                        } catch (Throwable ignored) {}
+                    }
                 }
 
                 // Fallback HTTP /api/app/version LAN sweep when router drops UDP broadcasts
@@ -519,7 +529,7 @@ public final class SyncEngine {
                         String cand = subnetPrefix + hostNum;
                         if (!cand.equals(selfIp)) candidates.add(cand);
                     }
-                    final ExecutorService pool = Executors.newFixedThreadPool(20);
+                    final ExecutorService pool = Executors.newFixedThreadPool(8);
                     final CountDownLatch hitLatch = new CountDownLatch(1);
                     final List<String> candList = new ArrayList<String>(candidates);
                     final CountDownLatch doneLatch = new CountDownLatch(candList.size());
@@ -551,9 +561,9 @@ public final class SyncEngine {
                                             }
                                         }
                                     }
-                                } catch (Exception ignored) {
+                                } catch (Throwable ignored) {
                                 } finally {
-                                    if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
+                                    if (c != null) try { c.disconnect(); } catch (Throwable ignored) {}
                                     doneLatch.countDown();
                                 }
                             }
@@ -563,7 +573,7 @@ public final class SyncEngine {
                         hitLatch.await(1900L, TimeUnit.MILLISECONDS);
                     } catch (InterruptedException ignored) {
                     } finally {
-                        pool.shutdownNow();
+                        try { pool.shutdownNow(); } catch (Throwable ignored) {}
                     }
                 }
 
@@ -711,7 +721,7 @@ public final class SyncEngine {
                     }
                     handleStreamMessage(line);
                 }
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
             } finally {
                 closeSocket();
             }
@@ -1400,9 +1410,15 @@ public final class SyncEngine {
         netExec.execute(new Runnable() {
             @Override
             public void run() {
-                byte[] raw = downloadBinaryCached(pathUrl);
-                final android.graphics.Bitmap bmp = raw != null ? cache.loadOrDecode(pathUrl, raw, maxW, maxH, rgb565) : null;
-                main.post(new Runnable() { @Override public void run() { cb.onResult(bmp); } });
+                android.graphics.Bitmap bmp = null;
+                try {
+                    byte[] raw = downloadBinaryCached(pathUrl);
+                    bmp = raw != null ? cache.loadOrDecode(pathUrl, raw, maxW, maxH, rgb565) : null;
+                } catch (Throwable ignored) {
+                    bmp = null;
+                }
+                final android.graphics.Bitmap out = bmp;
+                main.post(new Runnable() { @Override public void run() { cb.onResult(out); } });
             }
         });
     }

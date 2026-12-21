@@ -96,8 +96,8 @@ PhoneBox/
 ├── .gitignore                         # Excludes .local/, build/, node_modules/, *.jks, logs
 ├── docs/previews/                     # Verified UI screenshots shown above (01..05 .jpg)
 │
-├── phonebox-android/                  # Native Android API 17 Java Application (v2.7.0)
-│   ├── AndroidManifest.xml            # versionCode 28 (2.7.0), minSdk 17, targetSdk 28
+├── phonebox-android/                  # Native Android API 17 Java Application (v2.7.2)
+│   ├── AndroidManifest.xml            # versionCode 30 (2.7.2), minSdk 17, targetSdk 28
 │   ├── build-apk.ps1                  # aapt2 + javac 8 + d8 + zipalign + apksigner pipeline
 │   ├── connect-usb.ps1                # Optional USB ADB tunnel helper (tcp:8783)
 │   ├── dist/PhoneBox.apk              # Signed v1/v2/v3 APK (~7.8 MB w/ offline photos)

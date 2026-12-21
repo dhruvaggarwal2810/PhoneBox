@@ -561,8 +561,8 @@ class HoroscopeAndYouTubeTests(unittest.TestCase):
         r_ver = conn.getresponse()
         ver = json.loads(r_ver.read().decode("utf-8"))
         self.assertEqual(r_ver.status, 200)
-        self.assertEqual(ver["versionCode"], 29)
-        self.assertEqual(ver["version"], "2.7.1")
+        self.assertEqual(ver["versionCode"], 30)
+        self.assertEqual(ver["version"], "2.7.2")
         self.assertEqual(ver["apkSize"], size)
         conn.close()
 

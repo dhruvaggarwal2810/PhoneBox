@@ -1489,7 +1489,7 @@
             '<button class="nt-sbtn" id="st-viz">Ambient Visualizer: ' + (ntVizOn ? 'On' : 'Off') + '</button>' +
             '<button class="nt-sbtn" id="st-mode">Switch to Desktop Mode</button></div>' +
             '<div class="nt-scard"><h3>Tablet Browser Storage, APK &amp; Links</h3><p style="margin:0 0 8px;font-size:13px">Used in localStorage: <b>' + store.kb + ' KB</b> (' + store.lyrCount + ' cached lyric tracks). Personal notes, timers &amp; pairing stay safe.</p>' +
-            '<a class="nt-sbtn" id="nt-dl-apk" href="/download/PhoneBox.apk" download="PhoneBox.apk" style="display:inline-block;line-height:36px;padding:0 14px;border-radius:16px;text-decoration:none;background:#ff9f0a;color:#0b0e14;font-weight:bold;vertical-align:middle;margin:2px 5px 2px 0">Download Android APK (v2.7.1)</a>' +
+            '<a class="nt-sbtn" id="nt-dl-apk" href="/download/PhoneBox.apk" download="PhoneBox.apk" style="display:inline-block;line-height:36px;padding:0 14px;border-radius:16px;text-decoration:none;background:#ff9f0a;color:#0b0e14;font-weight:bold;vertical-align:middle;margin:2px 5px 2px 0">Download Android APK (v2.7.2)</a>' +
             '<button class="nt-sbtn" id="st-clearcache">Clear temporary lyrics cache</button> ' +
             '<button class="nt-sbtn" id="nt-open-gh" style="background:#0d1117;border:1px solid rgba(255,255,255,.22)">GitHub: @dhruvaggarwal2810</button></div>';
         el('nt-settings-body').innerHTML = html;

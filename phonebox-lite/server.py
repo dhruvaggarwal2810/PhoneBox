@@ -1466,7 +1466,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/app/version":
             apk_path = ROOT.parent / "phonebox-android" / "dist" / "PhoneBox.apk"
             size = apk_path.stat().st_size if apk_path.is_file() else 0
-            self.reply(200, {"version": "2.7.1", "versionCode": 29, "available": apk_path.is_file(), "apkSize": size, "apkUrl": "/download/PhoneBox.apk"})
+            self.reply(200, {"version": "2.7.2", "versionCode": 30, "available": apk_path.is_file(), "apkSize": size, "apkUrl": "/download/PhoneBox.apk"})
             return
         if path.lower() in apk_routes:
             apk_path = ROOT.parent / "phonebox-android" / "dist" / "PhoneBox.apk"
@@ -2012,6 +2012,11 @@ class Handler(BaseHTTPRequestHandler):
 
 def _stop_prior_local_server(port):
     if port <= 0:
+        return
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.25):
+            pass
+    except OSError:
         return
     try:
         req = Request(

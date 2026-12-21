@@ -92,6 +92,12 @@ public final class DashboardViews {
         return Math.max(1, Math.round(v * density));
     }
 
+    private static final class Api21Compat {
+        static void setLetterSpacing(TextView tv, float val) {
+            tv.setLetterSpacing(val);
+        }
+    }
+
     public static GradientDrawable roundRect(int fillColor, int strokeColor, int radiusPx, int strokePx) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(fillColor);
@@ -908,7 +914,7 @@ public final class DashboardViews {
             timeTv = ui.makeLabel("10:09", 44, pal[2], true);
             timeTv.setSingleLine(true);
             timeTv.setGravity(Gravity.CENTER);
-            if (Build.VERSION.SDK_INT >= 21) timeTv.setLetterSpacing(-0.04f);
+            if (Build.VERSION.SDK_INT >= 21) Api21Compat.setLetterSpacing(timeTv, -0.04f);
             LinearLayout botLine = new LinearLayout(ui.ctx);
             botLine.setOrientation(LinearLayout.HORIZONTAL);
             botLine.setGravity(Gravity.CENTER);
@@ -1126,13 +1132,17 @@ public final class DashboardViews {
                 : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             nowCard.setLayoutParams(mcLp);
 
-            LinearLayout.LayoutParams trLp = (LinearLayout.LayoutParams) topRow.getLayoutParams();
-            trLp.weight = minimal ? 1.45f : 1f;
-            topRow.setLayoutParams(trLp);
+            if (topRow.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams trLp = (LinearLayout.LayoutParams) topRow.getLayoutParams();
+                trLp.weight = minimal ? 1.45f : 1f;
+                topRow.setLayoutParams(trLp);
+            }
 
-            LinearLayout.LayoutParams brLp = (LinearLayout.LayoutParams) botRow.getLayoutParams();
-            brLp.weight = minimal ? 0.55f : 1f;
-            botRow.setLayoutParams(brLp);
+            if (botRow.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams brLp = (LinearLayout.LayoutParams) botRow.getLayoutParams();
+                brLp.weight = minimal ? 0.55f : 1f;
+                botRow.setLayoutParams(brLp);
+            }
         }
 
         private LinearLayout buildStatTile(String title, int bg, int fgVal, int fgLbl, int iconColor, int glyph) {
@@ -1549,7 +1559,7 @@ public final class DashboardViews {
         private final EqualizerView eqView;
         private final RoundedImageView artIv;
         private final GlyphView artFallback, playGlyph, expandGlyph, shuffleGlyph, repeatGlyph;
-        private final FrameLayout artBox, shuffleBtn, repeatBtn;
+        private final FrameLayout artWrap, artBox, shuffleBtn, repeatBtn;
         private final TextView titleTv, artistTv, posTv, remTv, offsetTv, fullMetaTv, liveBtnTv, volReadoutTv, modeToggleTv, fontSizeTv;
         private final AppleSeekView seekBar;
         private final ScrollView lyricScroll;
@@ -1615,7 +1625,7 @@ public final class DashboardViews {
             leftCol.setGravity(Gravity.CENTER);
             leftCol.setPadding(ui.dp(8), ui.dp(8), ui.dp(18), ui.dp(8));
 
-            FrameLayout artWrap = new FrameLayout(ui.ctx);
+            artWrap = new FrameLayout(ui.ctx);
             artHalo = new AmbientGlowView(ui.ctx, ui.sync, false);
             artHalo.setAccentColor(Color.parseColor("#5EF7C5"));
             artWrap.addView(artHalo, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1868,12 +1878,14 @@ public final class DashboardViews {
             if (isPortrait) {
                 split.setOrientation(LinearLayout.VERTICAL);
                 leftCol.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f));
-                artBox.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(120), ui.dp(120)));
+                artWrap.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(146), ui.dp(146)));
+                artBox.setLayoutParams(new FrameLayout.LayoutParams(ui.dp(120), ui.dp(120), Gravity.CENTER));
                 rightCol.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
             } else {
                 split.setOrientation(LinearLayout.HORIZONTAL);
                 leftCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f));
-                artBox.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(192), ui.dp(192)));
+                artWrap.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(224), ui.dp(224)));
+                artBox.setLayoutParams(new FrameLayout.LayoutParams(ui.dp(192), ui.dp(192), Gravity.CENTER));
                 rightCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.58f));
             }
         }
@@ -2680,7 +2692,7 @@ public final class DashboardViews {
             timerTv = ui.makeLabel("25:00", 82, Color.WHITE, true);
             timerTv.setSingleLine(true);
             timerTv.setGravity(Gravity.CENTER);
-            if (Build.VERSION.SDK_INT >= 21) timerTv.setLetterSpacing(-0.04f);
+            if (Build.VERSION.SDK_INT >= 21) Api21Compat.setLetterSpacing(timerTv, -0.04f);
             timerTv.setPadding(0, ui.dp(6), 0, ui.dp(8));
             col.addView(timerTv, centerWrap);
 
@@ -3155,7 +3167,7 @@ public final class DashboardViews {
             ghWrap.addView(ghBtn);
             col.addView(ghWrap);
 
-            TextView aboutTv = ui.makeLabel("PhoneBox v2.7.1 · © 2026 Dhruv Aggarwal · All rights reserved", 12, pal[3], false);
+            TextView aboutTv = ui.makeLabel("PhoneBox v2.7.2 · © 2026 Dhruv Aggarwal · All rights reserved", 12, pal[3], false);
             aboutTv.setGravity(Gravity.CENTER);
             aboutTv.setPadding(0, ui.dp(8), 0, ui.dp(4));
             col.addView(aboutTv);
@@ -3460,6 +3472,7 @@ public final class DashboardViews {
         }
 
         private void setBarWidth(final View fill, final int pct) {
+            if (!(fill.getParent() instanceof View)) return;
             final View track = (View) fill.getParent();
             track.post(new Runnable() {
                 @Override public void run() {

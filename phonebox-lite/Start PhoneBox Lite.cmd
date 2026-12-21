@@ -2,7 +2,11 @@
 setlocal
 cd /d "%~dp0"
 title PhoneBox Lite
-powershell.exe -NoProfile -NonInteractive -Command "try { $r=Invoke-RestMethod 'http://127.0.0.1:8780/health' -TimeoutSec 2; if ($r.app -eq 'phonebox-lite') { exit 0 } } catch {}; exit 1"
+set "PLAYWRIGHT_BROWSERS_PATH=%LOCALAPPDATA%\ms-playwright"
+set pythonRunner=python
+py -3 -V >nul 2>nul
+if not errorlevel 1 set pythonRunner=py -3
+%pythonRunner% -c "import urllib.request,json,sys; r=json.loads(urllib.request.urlopen('http://127.0.0.1:8780/health',timeout=0.5).read()); sys.exit(0 if r.get('app')=='phonebox-lite' else 1)" >nul 2>nul
 if not errorlevel 1 exit /b 0
 where node >nul 2>nul
 if errorlevel 1 (
@@ -23,12 +27,9 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-set pythonRunner=python
-where py >nul 2>nul
-if not errorlevel 1 set pythonRunner=py -3
 set setupFlag=
 if not exist ".local\connection.json" set setupFlag=--open-setup
-%pythonRunner% server.py %setupFlag%
+%pythonRunner% -u server.py %setupFlag%
 echo.
 echo PhoneBox Lite has stopped. If Python was not found, install Python 3 first.
 pause

@@ -12,6 +12,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -25,10 +26,13 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -75,6 +79,8 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
     private int dimLevel = 0; // 0 = off, 1 = 35%, 2 = 68%
     private final View[] tabViews = new View[TAB_IDS.length];
     private Bitmap pendingClockBmp = null;
+    private AlertDialog pairDialog;
+    private AlertDialog crashDialog;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private float touchStartY = 0f;
     private float touchStartX = 0f;
@@ -99,7 +105,10 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        installCrashRecorder();
+        try {
+            requestWindowFeature(Window.FEATURE_NO_TITLE);
+        } catch (Throwable ignored) {}
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         applyLowProfile();
 
@@ -119,11 +128,69 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
         String lastTab = sync.getPrefs().getString("active_tab", "clock");
         switchTab(lastTab, true);
 
-        if (!sync.isPaired()) {
+        final String lastCrash = sync.getPrefs().getString("last_crash", "");
+        if (lastCrash.length() > 0) {
+            uiHandler.postDelayed(new Runnable() {
+                @Override public void run() { showCrashRecoveryDialog(lastCrash); }
+            }, 350L);
+        } else if (!sync.isPaired()) {
             uiHandler.postDelayed(new Runnable() {
                 @Override public void run() { onShowPairDialog(); }
             }, 450L);
         }
+    }
+
+    private void installCrashRecorder() {
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override
+            public void uncaughtException(Thread thread, Throwable ex) {
+                recordCrashSync(thread != null ? thread.getName() : "unknown", ex);
+                if (prev != null) {
+                    prev.uncaughtException(thread, ex);
+                }
+            }
+        });
+    }
+
+    private void recordCrashSync(String threadName, Throwable ex) {
+        try {
+            String trace = "Thread: " + threadName + "\n" + Log.getStackTraceString(ex);
+            getSharedPreferences("phonebox_native", MODE_PRIVATE)
+                .edit()
+                .putString("last_crash", trace)
+                .putString("active_tab", "clock")
+                .commit();
+            File f = new File(getFilesDir(), "last_crash.txt");
+            FileOutputStream fos = new FileOutputStream(f);
+            try {
+                fos.write(trace.getBytes("UTF-8"));
+            } finally {
+                fos.close();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void showCrashRecoveryDialog(String trace) {
+        if (isFinishing() || (crashDialog != null && crashDialog.isShowing())) return;
+        ScrollView sv = new ScrollView(this);
+        TextView tv = new TextView(this);
+        tv.setText(trace);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10));
+        sv.addView(tv);
+        crashDialog = new AlertDialog.Builder(this)
+            .setTitle("PhoneBox Recovered From Error")
+            .setView(sv)
+            .setPositiveButton("Clear & Continue", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int which) {
+                    sync.getPrefs().edit().remove("last_crash").apply();
+                    if (!sync.isPaired()) onShowPairDialog();
+                }
+            })
+            .setNegativeButton("Close", null)
+            .create();
+        try { crashDialog.show(); } catch (Throwable ignored) {}
     }
 
     private void applyLowProfile() {
@@ -478,7 +545,18 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
         sync.getPrefs().edit().putString("active_tab", tab).apply();
         sync.setScreenAndPerf(tab, null);
 
-        View inView = ensureTabView(idx);
+        View inView;
+        try {
+            inView = ensureTabView(idx);
+        } catch (Throwable t) {
+            recordCrashSync("ui-tab:" + tab, t);
+            Toast.makeText(this, "Recovered tab (" + tab + ") -> Clock", Toast.LENGTH_SHORT).show();
+            idx = 1;
+            tab = "clock";
+            currentTab = "clock";
+            sync.getPrefs().edit().putString("active_tab", "clock").apply();
+            inView = ensureTabView(1);
+        }
         boolean animateSlide = !quietStart && tabChanged && outView != inView && !"eco".equals(sync.getPerfMode());
         float stageW = stageFrame.getWidth() > 0 ? stageFrame.getWidth() : 1024f;
         int dir = slideDir != 0 ? slideDir : (idx >= prevIdx ? 1 : -1);
@@ -608,6 +686,8 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
 
     @Override
     public void onShowPairDialog() {
+        if (isFinishing()) return;
+        if (pairDialog != null && pairDialog.isShowing()) return;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(8));
@@ -706,7 +786,17 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
                 }
             }
         });
-        dlg.show();
+        pairDialog = dlg;
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface dialog) {
+                if (pairDialog == dlg) pairDialog = null;
+            }
+        });
+        try {
+            dlg.show();
+        } catch (Throwable ignored) {
+            pairDialog = null;
+        }
     }
 
     @Override
@@ -737,6 +827,12 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
         super.onDestroy();
         uiHandler.removeCallbacks(autoHideDock);
         uiHandler.removeCallbacks(ambientClockMinuteTick);
+        if (pairDialog != null && pairDialog.isShowing()) {
+            try { pairDialog.dismiss(); } catch (Throwable ignored) {}
+        }
+        if (crashDialog != null && crashDialog.isShowing()) {
+            try { crashDialog.dismiss(); } catch (Throwable ignored) {}
+        }
         sync.removeListener(this);
         sync.stop();
     }

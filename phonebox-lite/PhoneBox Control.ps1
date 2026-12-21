@@ -2,6 +2,13 @@
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
+$createdNew = $false
+$script:SingleMutex = New-Object System.Threading.Mutex($true, 'Local\PhoneBoxLiteControlSingleton', [ref]$createdNew)
+if (-not $createdNew) {
+    try { $script:SingleMutex.Dispose() } catch {}
+    exit 0
+}
+
 $AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ServerScript = Join-Path $AppDir 'server.py'
 $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $env:LOCALAPPDATA 'ms-playwright'
@@ -9,8 +16,14 @@ $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $env:LOCALAPPDATA 'ms-playwright'
 $script:ServerProc = $null
 $script:PairingCode = ''
 $script:TabletUrl = ''
+$script:CachedLanIp = ''
+$script:FwAllowed = $false
+$script:RecheckFwAt = [DateTime]::MinValue
+$script:PendingOp = ''
+$script:PendingDeadline = [DateTime]::MinValue
 $script:LastOutFile = Join-Path $AppDir '.local\controller-stdout.log'
 $script:LastErrFile = Join-Path $AppDir '.local\controller-stderr.log'
+$script:PidFile = Join-Path $AppDir '.local\server_8780.pid'
 
 function Find-Python {
     foreach ($cmd in @('python', 'py')) {
@@ -21,9 +34,32 @@ function Find-Python {
 }
 
 function Test-ServerAlive {
+    $tcp = $null
     try {
-        $r = Invoke-RestMethod -Uri 'http://127.0.0.1:8780/health' -TimeoutSec 1 -ErrorAction Stop
-        return ($r -and $r.app -eq 'phonebox-lite')
+        # Fast loopback probe (<2ms when closed) so stopped state never stalls the WinForms thread
+        $tcp = New-Object System.Net.Sockets.TcpClient
+        $ar = $tcp.BeginConnect('127.0.0.1', 8780, $null, $null)
+        if (-not $ar.AsyncWaitHandle.WaitOne(80, $false)) { return $false }
+        $tcp.EndConnect($ar)
+    } catch {
+        return $false
+    } finally {
+        if ($tcp) { try { $tcp.Close() } catch {} }
+    }
+    try {
+        $req = [System.Net.WebRequest]::Create('http://127.0.0.1:8780/health')
+        $req.Method = 'GET'
+        $req.Timeout = 450
+        $req.Proxy = $null
+        $resp = $req.GetResponse()
+        try {
+            $sr = New-Object System.IO.StreamReader($resp.GetResponseStream())
+            $body = $sr.ReadToEnd()
+            $sr.Dispose()
+            return ($body -like '*phonebox-lite*')
+        } finally {
+            $resp.Close()
+        }
     } catch {
         return $false
     }
@@ -47,6 +83,41 @@ function Read-LogDetails {
     }
 }
 
+function Get-FastLanIp {
+    if ($script:CachedLanIp) { return $script:CachedLanIp }
+    try {
+        foreach ($ni in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+            if ($ni.OperationalStatus -ne [System.Net.NetworkInformation.OperationalStatus]::Up) { continue }
+            if ($ni.NetworkInterfaceType -eq [System.Net.NetworkInformation.NetworkInterfaceType]::Loopback) { continue }
+            if ($ni.Name -match 'vEthernet|WSL|Loopback|Virtual|VMware|TAP' -or $ni.Description -match 'Virtual|Hyper-V|VMware|TAP') { continue }
+            foreach ($ua in $ni.GetIPProperties().UnicastAddresses) {
+                if ($ua.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork) {
+                    $ip = $ua.Address.ToString()
+                    if ($ip -match '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)') {
+                        $script:CachedLanIp = $ip
+                        return $ip
+                    }
+                }
+            }
+        }
+    } catch {}
+    return ''
+}
+
+function Test-FirewallAllowed {
+    try {
+        $props = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules' -ErrorAction SilentlyContinue
+        if ($props) {
+            foreach ($p in $props.PSObject.Properties) {
+                if ($p.Value -is [string] -and $p.Value -like '*|Name=PhoneBox Lite HTTP (TCP 8780)|*' -and $p.Value -like '*|Active=TRUE|*') {
+                    return $true
+                }
+            }
+        }
+    } catch {}
+    return $false
+}
+
 function Start-PhoneBox {
     if (Test-ServerAlive) { return }
     $py = Find-Python
@@ -57,6 +128,7 @@ function Start-PhoneBox {
     New-Item -ItemType Directory -Force -Path (Join-Path $AppDir '.local') | Out-Null
     $script:PairingCode = ''
     $script:TabletUrl = ''
+    $script:CachedLanIp = ''
     Set-Content -LiteralPath $script:LastOutFile -Value '' -Encoding UTF8
     Set-Content -LiteralPath $script:LastErrFile -Value '' -Encoding UTF8
     $env:PYTHONUNBUFFERED = '1'
@@ -66,27 +138,37 @@ function Start-PhoneBox {
 
 function Stop-PhoneBox {
     try {
-        Invoke-RestMethod -Uri 'http://127.0.0.1:8780/api/local/stop' -Method Post -ContentType 'application/json' -Body '{}' -TimeoutSec 2 -ErrorAction SilentlyContinue | Out-Null
+        $req = [System.Net.WebRequest]::Create('http://127.0.0.1:8780/api/local/stop')
+        $req.Method = 'POST'
+        $req.ContentType = 'application/json'
+        $req.Timeout = 800
+        $req.Proxy = $null
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes('{}')
+        $req.ContentLength = $bytes.Length
+        $st = $req.GetRequestStream()
+        $st.Write($bytes, 0, $bytes.Length)
+        $st.Dispose()
+        $resp = $req.GetResponse()
+        $resp.Close()
     } catch {}
-    Start-Sleep -Milliseconds 600
+}
+
+function Force-CleanupServerPid {
     if ($script:ServerProc -and -not $script:ServerProc.HasExited) {
         try { $script:ServerProc.Kill() } catch {}
     }
     $script:ServerProc = $null
-    $leftover = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-        ($_.Name -match 'python|node|chrome-headless|powershell' -and $_.CommandLine -match 'server\.py|render-worker\.js|music\.ps1') -or ($_.Name -eq 'music_agent.exe')
-    }
-    foreach ($p in $leftover) {
-        Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
-    }
-}
-
-function Test-FirewallAllowed {
-    try {
-        $r = Get-NetFirewallRule -DisplayName 'PhoneBox Lite HTTP (TCP 8780)' -ErrorAction SilentlyContinue
-        return ($r -and $r.Enabled -eq 'True')
-    } catch {
-        return $false
+    if (Test-Path $script:PidFile) {
+        try {
+            $rawPid = (Get-Content -LiteralPath $script:PidFile -ErrorAction SilentlyContinue | Select-Object -First 1)
+            $pidNum = 0
+            if ([int]::TryParse(($rawPid -as [string]).Trim(), [ref]$pidNum) -and $pidNum -gt 0) {
+                $proc = Get-Process -Id $pidNum -ErrorAction SilentlyContinue
+                if ($proc -and $proc.ProcessName -match 'python') {
+                    Stop-Process -Id $pidNum -Force -ErrorAction SilentlyContinue
+                }
+            }
+        } catch {}
     }
 }
 
@@ -182,10 +264,8 @@ $usbBtn.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
 $usbBtn.Cursor = [System.Windows.Forms.Cursors]::Hand
 $form.Controls.Add($usbBtn)
 
-function Refresh-Ui {
-    $alive = Test-ServerAlive
-    $fwOk = Test-FirewallAllowed
-    if ($fwOk) {
+function Apply-FirewallStyle([bool]$ok) {
+    if ($ok) {
         $fwBtn.Text = 'Wi-Fi Firewall: OK'
         $fwBtn.BackColor = [System.Drawing.Color]::FromArgb(34, 39, 49)
         $fwBtn.ForeColor = [System.Drawing.Color]::FromArgb(48, 209, 88)
@@ -194,19 +274,51 @@ function Refresh-Ui {
         $fwBtn.BackColor = [System.Drawing.Color]::FromArgb(255, 159, 10)
         $fwBtn.ForeColor = [System.Drawing.Color]::FromArgb(16, 18, 23)
     }
-    Read-LogDetails
+}
+
+function Refresh-Ui([bool]$recheckFw = $false) {
+    if ($recheckFw -or ($script:RecheckFwAt -ne [DateTime]::MinValue -and [DateTime]::UtcNow -ge $script:RecheckFwAt)) {
+        $script:RecheckFwAt = [DateTime]::MinValue
+        $script:FwAllowed = Test-FirewallAllowed
+    }
+    Apply-FirewallStyle $script:FwAllowed
+
+    $alive = Test-ServerAlive
+    if ($script:PendingOp -eq 'starting') {
+        if ($alive -or [DateTime]::UtcNow -ge $script:PendingDeadline) {
+            $script:PendingOp = ''
+            $toggleBtn.Enabled = $true
+            $timer.Interval = 3000
+        } else {
+            return
+        }
+    } elseif ($script:PendingOp -eq 'stopping') {
+        if (-not $alive) {
+            $script:PendingOp = ''
+            $toggleBtn.Enabled = $true
+            $timer.Interval = 3000
+        } elseif ([DateTime]::UtcNow -ge $script:PendingDeadline) {
+            Force-CleanupServerPid
+            $alive = Test-ServerAlive
+            $script:PendingOp = ''
+            $toggleBtn.Enabled = $true
+            $timer.Interval = 3000
+        } else {
+            return
+        }
+    }
+
     if ($alive) {
+        Read-LogDetails
         $statusLbl.Text = ([char]0x25CF) + ' Running'
         $statusLbl.ForeColor = [System.Drawing.Color]::FromArgb(48, 209, 88)
         $toggleBtn.Text = 'Stop PhoneBox'
         $toggleBtn.BackColor = [System.Drawing.Color]::FromArgb(255, 69, 58)
         $toggleBtn.ForeColor = [System.Drawing.Color]::White
-        $ip = try {
-            (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -match '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' -and $_.InterfaceAlias -notmatch 'vEthernet|WSL|Loopback' } | Select-Object -First 1 -ExpandProperty IPAddress)
-        } catch { '' }
+        $ip = if ($script:TabletUrl) { '' } else { Get-FastLanIp }
         $urlText = if ($script:TabletUrl) { $script:TabletUrl } elseif ($ip) { "http://$($ip):8780/" } else { 'http://127.0.0.1:8780/' }
         $pinPart = if ($script:PairingCode) { "PIN: $($script:PairingCode)" } else { "Open Setup for PIN" }
-        $fwPart = if ($fwOk) { "Firewall: Open" } else { "Click Allow Wi-Fi below!" }
+        $fwPart = if ($script:FwAllowed) { "Firewall: Open" } else { "Click Allow Wi-Fi below!" }
         $infoLbl.Text = "Tablet: $urlText`r`n$pinPart · $fwPart`r`nAPK: $($urlText)download/PhoneBox.apk"
         $setupBtn.Enabled = $true
         $previewBtn.Enabled = $true
@@ -228,19 +340,17 @@ $toggleBtn.Add_Click({
     $toggleBtn.Enabled = $false
     if (Test-ServerAlive) {
         $statusLbl.Text = 'Stopping...'
-        $form.Refresh()
+        $script:PendingOp = 'stopping'
+        $script:PendingDeadline = [DateTime]::UtcNow.AddSeconds(2.5)
         Stop-PhoneBox
+        $timer.Interval = 250
     } else {
         $statusLbl.Text = 'Starting...'
-        $form.Refresh()
+        $script:PendingOp = 'starting'
+        $script:PendingDeadline = [DateTime]::UtcNow.AddSeconds(5)
         Start-PhoneBox
-        for ($i = 0; $i -lt 15; $i++) {
-            if (Test-ServerAlive) { break }
-            Start-Sleep -Milliseconds 250
-        }
+        $timer.Interval = 250
     }
-    $toggleBtn.Enabled = $true
-    Refresh-Ui
 })
 
 $setupBtn.Add_Click({ Start-Process 'http://127.0.0.1:8780/setup' })
@@ -249,7 +359,10 @@ $fwBtn.Add_Click({
     $fwScript = Join-Path $AppDir 'allow-firewall.ps1'
     if (Test-Path $fwScript) {
         try {
-            Start-Process powershell -Verb RunAs -ArgumentList "-ExecutionPolicy Bypass -File `"$fwScript`""
+            $p = Start-Process powershell -Verb RunAs -ArgumentList "-ExecutionPolicy Bypass -File `"$fwScript`"" -PassThru
+            if ($p) {
+                $script:RecheckFwAt = [DateTime]::UtcNow.AddSeconds(4)
+            }
         } catch {}
     }
 })
@@ -261,10 +374,17 @@ $usbBtn.Add_Click({
 })
 
 $timer = New-Object System.Windows.Forms.Timer
-$timer.Interval = 2500
-$timer.Add_Tick({ Refresh-Ui })
-$timer.Start()
+$timer.Interval = 3000
+$timer.Add_Tick({ Refresh-Ui $false })
+$form.Add_Shown({
+    Refresh-Ui $true
+    $timer.Start()
+})
+$form.Add_FormClosing({
+    $timer.Stop()
+    $timer.Dispose()
+    try { $script:SingleMutex.ReleaseMutex() } catch {}
+    try { $script:SingleMutex.Dispose() } catch {}
+})
 
-Refresh-Ui
 [void]$form.ShowDialog()
-$timer.Stop()

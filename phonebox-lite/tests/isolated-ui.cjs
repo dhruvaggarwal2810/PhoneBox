@@ -48,6 +48,7 @@ async function until(check, timeout=8500){const end=Date.now()+timeout;while(Dat
     const errors=[];
     const tablet=await context.newPage();tablet.on('pageerror',e=>errors.push(e.message));
     await tablet.goto(origin+'/');await tablet.locator('#native-pane').waitFor({state:'visible'});
+    await tablet.locator('#native-pane').click({position:{x:10,y:10}});
     await tablet.locator('[data-nt="focus"]').click();await tablet.locator('#nt-f-5').click();await tablet.locator('#nt-f-go').click();
     assert.equal(await tablet.locator('#nt-f-go').innerText(),'Pause');
     await until(()=>state.focus?.end>0);
@@ -58,10 +59,12 @@ async function until(check, timeout=8500){const end=Date.now()+timeout;while(Dat
     const desktop=await context.newPage();desktop.on('pageerror',e=>errors.push(e.message));
     await desktop.goto(origin+'/desktop/');await desktop.locator('#page-focus.active').waitFor();
     await until(async()=> (await desktop.locator('#focus-toggle').innerText())==='Pause');
-    notesFail=true;await tablet.locator('[data-nt="notes"]').click();await tablet.locator('#nt-note-box').fill('Keep this draft');
+    notesFail=true;await tablet.locator('#native-pane').click({position:{x:10,y:10}});
+    await tablet.locator('[data-nt="notes"]').click();await tablet.locator('#nt-note-box').fill('Keep this draft');
     await until(async()=> (await tablet.locator('#nt-note-stat').innerText()).includes('waiting to sync'));
     await tablet.reload();await tablet.locator('#nt-note-box').waitFor();assert.equal(await tablet.locator('#nt-note-box').inputValue(),'Keep this draft');
     notesFail=false;await until(()=>state.note==='Keep this draft');
+    await tablet.locator('#native-pane').click({position:{x:10,y:10}});
     await tablet.locator('[data-nt="music"]').click();await until(async()=> (await tablet.locator('#nt-lyr-list').innerText()).includes('Example track line two'));
     state.media.title='Older track';await until(()=>olderRequested);state.media.title='Newer track';
     await until(async()=> (await tablet.locator('#nt-lyr-list').innerText()).includes('Newer track line two'));
@@ -69,7 +72,7 @@ async function until(check, timeout=8500){const end=Date.now()+timeout;while(Dat
     await tablet.setViewportSize({width:600,height:1024});
     assert.ok((await tablet.locator('#nt-lyr-box').boundingBox()).width>500);
     offline=true;await until(async()=> (await tablet.locator('#status').textContent())==='RECONNECTING');
-    assert.equal(await tablet.locator('#nt-o-cond').textContent(),'Desktop offline');
+    assert.ok((await tablet.locator('#nt-o-cond').textContent()).startsWith('Desktop offline'));
     const sizes=await desktop.locator('nav button').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().height));
     assert.ok(sizes.every(size=>size>=44)); assert.deepEqual(errors,[]);
     console.log('PASS: ES5, shared timer/view, reload, offline draft/retry, track race, portrait, connection status, control sizing.');

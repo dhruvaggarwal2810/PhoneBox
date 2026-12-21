@@ -1,9 +1,11 @@
 """Desktop Chromium renderer. The tablet receives JPEGs, never the dashboard code."""
 import base64
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -31,8 +33,9 @@ class DesktopRenderer:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.reader.start()
+        default_profile = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "PhoneBoxLite" / "display-profile"
         self.send({"type": "start", "port": port, "key": key,
-                   "profile": str(profile or Path(__file__).parent / ".local" / "display-profile")})
+                   "profile": str(profile or default_profile)})
 
     def read(self):
         try:

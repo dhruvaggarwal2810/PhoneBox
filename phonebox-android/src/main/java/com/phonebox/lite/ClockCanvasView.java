@@ -44,7 +44,16 @@ public final class ClockCanvasView extends View {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Typeface tfBold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
     private final Typeface tfNorm = Typeface.SANS_SERIF;
-    private final Typeface tfLight = Typeface.create("sans-serif-light", Typeface.NORMAL);
+    private final Typeface tfLight = safeTypeface("sans-serif-light", Typeface.SANS_SERIF);
+
+    private static Typeface safeTypeface(String family, Typeface fallback) {
+        try {
+            Typeface tf = Typeface.create(family, Typeface.NORMAL);
+            return tf != null ? tf : fallback;
+        } catch (Throwable ignored) {
+            return fallback;
+        }
+    }
     private final SimpleDateFormat sdfDateLine = new SimpleDateFormat("EEE, MMM d", Locale.US);
     private final SimpleDateFormat sdfDow = new SimpleDateFormat("EEE d", Locale.US);
     private final SimpleDateFormat sdfHubDow = new SimpleDateFormat("EEE MMM", Locale.US);
