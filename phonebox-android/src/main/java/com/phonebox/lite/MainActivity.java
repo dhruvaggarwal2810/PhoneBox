@@ -632,15 +632,15 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
         scanBtn.setAllCaps(false);
         scanBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                scanTv.setText("Scanning LAN & Mobile Hotspot...");
+                scanTv.setText("Scanning Wi-Fi subnet & Hotspot...");
                 sync.discoverHosts(new SyncEngine.DiscoverCallback() {
                     @Override public void onFound(List<SyncEngine.DiscoveredHost> hosts) {
                         if (hosts.isEmpty()) {
-                            scanTv.setText("No PC auto-discovered. Enter PC IP manually or connect USB ADB.");
+                            scanTv.setText("No PC auto-discovered. Enter PC IP manually (e.g. 192.168.0.185) or click Allow Wi-Fi on PC.");
                         } else {
                             SyncEngine.DiscoveredHost h = hosts.get(0);
                             ipEt.setText(h.ip);
-                            scanTv.setText("Found " + h.host + " (" + h.ip + ")");
+                            scanTv.setText("Found PC: " + h.host + " (" + h.ip + "). Enter 6-digit PIN from PC.");
                         }
                     }
                 });
@@ -648,17 +648,27 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
         });
         box.addView(scanBtn);
 
-        new AlertDialog.Builder(this)
+        scanTv.setText("Scanning Wi-Fi for your PhoneBox PC...");
+        sync.discoverHosts(new SyncEngine.DiscoverCallback() {
+            @Override public void onFound(List<SyncEngine.DiscoveredHost> hosts) {
+                if (hosts.isEmpty()) {
+                    if (ipEt.getText().toString().trim().length() == 0) {
+                        scanTv.setText("Enter your Windows PC IP & 6-digit PIN (or check PC Firewall).");
+                    } else {
+                        scanTv.setText("Enter 6-digit Pairing PIN shown on " + ipEt.getText().toString().trim() + ":");
+                    }
+                } else {
+                    SyncEngine.DiscoveredHost h = hosts.get(0);
+                    if (ipEt.getText().toString().trim().length() == 0) ipEt.setText(h.ip);
+                    scanTv.setText("Found PC (" + h.ip + "). Enter 6-digit PIN shown on your PC.");
+                }
+            }
+        });
+
+        final AlertDialog dlg = new AlertDialog.Builder(this)
             .setTitle("Connect PhoneBox Companion")
             .setView(box)
-            .setPositiveButton("Connect Wi-Fi", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int which) {
-                    String ip = ipEt.getText().toString().trim();
-                    String pin = pinEt.getText().toString().trim();
-                    sync.setConnConfig("wifi", ip, 8780, 8781);
-                    if (pin.length() == 6) sync.pairWithCode(ip, 8780, pin);
-                }
-            })
+            .setPositiveButton("Connect Wi-Fi", null)
             .setNeutralButton("Use USB ADB", new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface d, int which) {
                     String pin = pinEt.getText().toString().trim();
@@ -668,7 +678,35 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
                 }
             })
             .setNegativeButton("Offline Mode", null)
-            .show();
+            .create();
+        dlg.setOnShowListener(new DialogInterface.OnShowListener() {
+            @Override public void onShow(DialogInterface di) {
+                Button pos = dlg.getButton(DialogInterface.BUTTON_POSITIVE);
+                if (pos != null) {
+                    pos.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            String ip = SyncEngine.sanitizeHost(ipEt.getText().toString());
+                            String pin = pinEt.getText().toString().trim();
+                            if (ip.length() == 0) {
+                                scanTv.setText("Enter your Windows PC IP address first.");
+                                Toast.makeText(MainActivity.this, "Enter PC IP address first", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            if (pin.length() != 6) {
+                                scanTv.setText("Enter the 6-digit Pairing PIN shown on PhoneBox on your PC.");
+                                Toast.makeText(MainActivity.this, "Enter 6-digit PIN from PC", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            ipEt.setText(ip);
+                            sync.setConnConfig("wifi", ip, 8780, 8781);
+                            sync.pairWithCode(ip, 8780, pin);
+                            dlg.dismiss();
+                        }
+                    });
+                }
+            }
+        });
+        dlg.show();
     }
 
     @Override

@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
@@ -52,6 +53,8 @@ public final class ClockCanvasView extends View {
     private final Calendar cal = Calendar.getInstance();
 
     private Shader orangeGrad, greenGrad, blushRad, hubGrad, liquidGrad, skyGrad, modGrad, ngGrad, ncGrad, ncTextGrad;
+    private final Shader[] kinShaders = new Shader[5];
+    private final Matrix kinMatrix = new Matrix();
 
     private String face = "orange";
     private boolean use24h = false;
@@ -77,6 +80,14 @@ public final class ClockCanvasView extends View {
         this.sync = sync;
         this.face = sync.getPrefs().getString("clock_face", "orange");
         this.use24h = sync.getPrefs().getBoolean("time_24h", false);
+        updateLayerForFace();
+    }
+
+    private void updateLayerForFace() {
+        // drawTextOnPath lacks full HW acceleration support on Android 4.2.2 (API 17)
+        try {
+            setLayerType("nightcurve".equals(face) ? View.LAYER_TYPE_SOFTWARE : View.LAYER_TYPE_NONE, null);
+        } catch (Throwable ignored) {}
     }
 
     public String getFace() { return face; }
@@ -85,6 +96,7 @@ public final class ClockCanvasView extends View {
     public void setFace(String f) {
         this.face = f != null ? f : "orange";
         sync.getPrefs().edit().putString("clock_face", this.face).apply();
+        updateLayerForFace();
         invalidate();
     }
 
@@ -127,6 +139,16 @@ public final class ClockCanvasView extends View {
         ncTextGrad = new LinearGradient(0, h * 0.28f, 0, h * 0.78f,
             new int[]{Color.argb(242, 255, 255, 255), Color.argb(220, 255, 212, 203), Color.argb(200, 255, 122, 112)},
             new float[]{0f, 0.65f, 1f}, Shader.TileMode.CLAMP);
+        int[][] kinGrads = {
+            {Color.parseColor("#1D84DF"), Color.parseColor("#6AC0FF")},
+            {Color.parseColor("#0B2A4F"), Color.parseColor("#3596EE")},
+            {Color.parseColor("#D6EAFF"), Color.parseColor("#3B9BF4")},
+            {Color.parseColor("#1B7DD8"), Color.parseColor("#07162A")},
+            {Color.parseColor("#54AFF8"), Color.parseColor("#DFF1FF")}
+        };
+        for (int ki = 0; ki < kinGrads.length; ki++) {
+            kinShaders[ki] = new LinearGradient(0, -h * 0.25f, 0, h + h * 0.25f, kinGrads[ki][0], kinGrads[ki][1], Shader.TileMode.CLAMP);
+        }
     }
 
     @Override
@@ -627,16 +649,13 @@ public final class ClockCanvasView extends View {
         double t = "eco".equals(sync.getPerfMode()) ? 0.6 : (System.currentTimeMillis() * 0.0012);
         int cols = 5;
         float cw = (float) w / cols;
-        int[][] grads = {
-            {Color.parseColor("#1D84DF"), Color.parseColor("#6AC0FF")},
-            {Color.parseColor("#0B2A4F"), Color.parseColor("#3596EE")},
-            {Color.parseColor("#D6EAFF"), Color.parseColor("#3B9BF4")},
-            {Color.parseColor("#1B7DD8"), Color.parseColor("#07162A")},
-            {Color.parseColor("#54AFF8"), Color.parseColor("#DFF1FF")}
-        };
         for (int i = 0; i < cols; i++) {
             float shift = h * 0.24f * (float) Math.sin(t + i * 1.15);
-            Shader s = new LinearGradient(0, shift - h * 0.25f, 0, h + shift + h * 0.25f, grads[i][0], grads[i][1], Shader.TileMode.CLAMP);
+            Shader s = kinShaders[i];
+            if (s != null) {
+                kinMatrix.setTranslate(0f, shift);
+                s.setLocalMatrix(kinMatrix);
+            }
             p.setShader(s);
             c.drawRect(i * cw, 0, (i + 1) * cw + 1f, h, p);
         }

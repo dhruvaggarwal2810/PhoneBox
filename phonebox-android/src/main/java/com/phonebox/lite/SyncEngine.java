@@ -2,6 +2,7 @@ package com.phonebox.lite;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.DhcpInfo;
 import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.Looper;
@@ -24,10 +25,13 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Lightweight native transport for PhoneBox Lite:
@@ -160,7 +164,7 @@ public final class SyncEngine {
     }
 
     private void loadLocalState() {
-        serverIp = prefs.getString("server_ip", "");
+        serverIp = sanitizeHost(prefs.getString("server_ip", ""));
         httpPort = prefs.getInt("http_port", 8780);
         streamPort = prefs.getInt("stream_port", 8781);
         pairingKey = prefs.getString("pairing_key", "");
@@ -358,10 +362,26 @@ public final class SyncEngine {
         }
     }
 
+    public static String sanitizeHost(String raw) {
+        if (raw == null) return "";
+        String s = raw.trim();
+        if (s.startsWith("http://")) s = s.substring(7);
+        else if (s.startsWith("https://")) s = s.substring(8);
+        int slash = s.indexOf('/');
+        if (slash >= 0) s = s.substring(0, slash);
+        int colon = s.lastIndexOf(':');
+        if (colon > 0) {
+            String maybePort = s.substring(colon + 1);
+            if (maybePort.matches("\\d{1,5}")) s = s.substring(0, colon);
+        }
+        return s.trim();
+    }
+
     public void setConnConfig(String mode, String ip, int port, int sPort) {
         this.connModePref = mode;
-        if (ip != null && ip.trim().length() > 0) {
-            this.serverIp = ip.trim();
+        String cleanIp = sanitizeHost(ip);
+        if (cleanIp.length() > 0) {
+            this.serverIp = cleanIp;
             prefs.edit().putString("server_ip", this.serverIp).apply();
         }
         if (port > 0) {
@@ -419,6 +439,10 @@ public final class SyncEngine {
         void onFound(List<DiscoveredHost> hosts);
     }
 
+    private static String intToIpv4(int ip) {
+        return (ip & 0xFF) + "." + ((ip >> 8) & 0xFF) + "." + ((ip >> 16) & 0xFF) + "." + ((ip >> 24) & 0xFF);
+    }
+
     public void discoverHosts(final DiscoverCallback cb) {
         netExec.execute(new Runnable() {
             @Override
@@ -426,22 +450,41 @@ public final class SyncEngine {
                 final List<DiscoveredHost> found = new ArrayList<DiscoveredHost>();
                 WifiManager.MulticastLock mLock = null;
                 DatagramSocket ds = null;
+                String subnetPrefix = "";
+                String selfIp = "";
+                String gatewayIp = "";
+                String bcastIp = "";
                 try {
                     WifiManager wm = (WifiManager) ctx.getSystemService(Context.WIFI_SERVICE);
                     if (wm != null) {
+                        try {
+                            DhcpInfo dhcp = wm.getDhcpInfo();
+                            if (dhcp != null && dhcp.ipAddress != 0) {
+                                selfIp = intToIpv4(dhcp.ipAddress);
+                                int mask = dhcp.netmask != 0 ? dhcp.netmask : 0x00FFFFFF;
+                                bcastIp = intToIpv4((dhcp.ipAddress & mask) | ~mask);
+                                subnetPrefix = (dhcp.ipAddress & 0xFF) + "." + ((dhcp.ipAddress >> 8) & 0xFF) + "." + ((dhcp.ipAddress >> 16) & 0xFF) + ".";
+                                if (dhcp.gateway != 0) gatewayIp = intToIpv4(dhcp.gateway);
+                            }
+                        } catch (Throwable ignored) {}
                         mLock = wm.createMulticastLock("phonebox-disc");
                         mLock.setReferenceCounted(false);
                         mLock.acquire();
                     }
                     ds = new DatagramSocket();
                     ds.setBroadcast(true);
-                    ds.setSoTimeout(1600);
+                    ds.setSoTimeout(1300);
                     byte[] req = "PHONEBOX_DISCOVER".getBytes("UTF-8");
                     ds.send(new DatagramPacket(req, req.length, InetAddress.getByName("255.255.255.255"), 8781));
-                    // Also probe Windows Mobile Hotspot gateway default & loopback ADB
+                    if (bcastIp.length() > 0 && !"255.255.255.255".equals(bcastIp)) {
+                        try { ds.send(new DatagramPacket(req, req.length, InetAddress.getByName(bcastIp), 8781)); } catch (Exception ignored) {}
+                    }
+                    if (gatewayIp.length() > 0) {
+                        try { ds.send(new DatagramPacket(req, req.length, InetAddress.getByName(gatewayIp), 8781)); } catch (Exception ignored) {}
+                    }
                     try { ds.send(new DatagramPacket(req, req.length, InetAddress.getByName("192.168.137.1"), 8781)); } catch (Exception ignored) {}
                     try { ds.send(new DatagramPacket(req, req.length, InetAddress.getByName("127.0.0.1"), 8781)); } catch (Exception ignored) {}
-                    long deadline = System.currentTimeMillis() + 1800;
+                    long deadline = System.currentTimeMillis() + 1400;
                     byte[] buf = new byte[2048];
                     while (System.currentTimeMillis() < deadline) {
                         DatagramPacket pkt = new DatagramPacket(buf, buf.length);
@@ -466,6 +509,64 @@ public final class SyncEngine {
                     if (ds != null) ds.close();
                     if (mLock != null && mLock.isHeld()) mLock.release();
                 }
+
+                // Fallback HTTP /api/app/version LAN sweep when router drops UDP broadcasts
+                if (found.isEmpty() && subnetPrefix.length() > 0) {
+                    LinkedHashSet<String> candidates = new LinkedHashSet<String>();
+                    if (serverIp.length() > 0 && serverIp.startsWith(subnetPrefix)) candidates.add(serverIp);
+                    if (gatewayIp.length() > 0) candidates.add(gatewayIp);
+                    for (int hostNum = 1; hostNum <= 254; hostNum++) {
+                        String cand = subnetPrefix + hostNum;
+                        if (!cand.equals(selfIp)) candidates.add(cand);
+                    }
+                    final ExecutorService pool = Executors.newFixedThreadPool(20);
+                    final CountDownLatch hitLatch = new CountDownLatch(1);
+                    final List<String> candList = new ArrayList<String>(candidates);
+                    final CountDownLatch doneLatch = new CountDownLatch(candList.size());
+                    for (final String ip : candList) {
+                        pool.execute(new Runnable() {
+                            @Override
+                            public void run() {
+                                HttpURLConnection c = null;
+                                try {
+                                    if (!found.isEmpty()) return;
+                                    c = (HttpURLConnection) new URL("http://" + ip + ":" + httpPort + "/api/app/version").openConnection();
+                                    c.setConnectTimeout(420);
+                                    c.setReadTimeout(450);
+                                    if (c.getResponseCode() == 200) {
+                                        InputStream is = c.getInputStream();
+                                        ByteArrayOutputStream bos = new ByteArrayOutputStream(256);
+                                        byte[] buf = new byte[256];
+                                        int n = is.read(buf);
+                                        is.close();
+                                        if (n > 0) {
+                                            JSONObject j = new JSONObject(new String(buf, 0, n, "UTF-8"));
+                                            if (j.has("versionCode") && j.has("apkUrl")) {
+                                                synchronized (found) {
+                                                    if (found.isEmpty()) {
+                                                        found.add(new DiscoveredHost(ip, ip, httpPort, streamPort));
+                                                    }
+                                                }
+                                                hitLatch.countDown();
+                                            }
+                                        }
+                                    }
+                                } catch (Exception ignored) {
+                                } finally {
+                                    if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
+                                    doneLatch.countDown();
+                                }
+                            }
+                        });
+                    }
+                    try {
+                        hitLatch.await(1900L, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException ignored) {
+                    } finally {
+                        pool.shutdownNow();
+                    }
+                }
+
                 main.post(new Runnable() {
                     @Override
                     public void run() { cb.onFound(found); }
@@ -474,7 +575,12 @@ public final class SyncEngine {
         });
     }
 
-    public void pairWithCode(final String targetIp, final int port, final String code) {
+    public void pairWithCode(final String rawTargetIp, final int port, final String code) {
+        final String targetIp = sanitizeHost(rawTargetIp);
+        if (targetIp.length() == 0) {
+            notifyPairing(false, "Enter your Windows PC's Wi-Fi IP address first.");
+            return;
+        }
         netExec.execute(new Runnable() {
             @Override
             public void run() {
@@ -513,7 +619,7 @@ public final class SyncEngine {
                         notifyPairing(false, j.optString("error", "Invalid pairing code"));
                     }
                 } catch (Exception e) {
-                    notifyPairing(false, "Cannot reach " + targetIp + ":" + port + " (" + e.getMessage() + ")");
+                    notifyPairing(false, "Cannot reach " + targetIp + ":" + port + " — check same Wi-Fi & Firewall (" + e.getMessage() + ")");
                 }
             }
         });
@@ -1286,7 +1392,7 @@ public final class SyncEngine {
     }
 
     public void loadBitmapAsync(final String pathUrl, final int maxW, final int maxH, final boolean rgb565, final DataCallback<android.graphics.Bitmap> cb) {
-        android.graphics.Bitmap mem = cache.getMemoryBitmap(pathUrl + "@" + maxW + "x" + maxH);
+        android.graphics.Bitmap mem = cache.getMemoryBitmap(pathUrl + "@" + maxW + "x" + maxH + (rgb565 ? ":565" : ""));
         if (mem != null) {
             cb.onResult(mem);
             return;
@@ -1295,7 +1401,7 @@ public final class SyncEngine {
             @Override
             public void run() {
                 byte[] raw = downloadBinaryCached(pathUrl);
-                final android.graphics.Bitmap bmp = raw != null ? cache.loadOrDecode(pathUrl, raw, maxW, maxH, false) : null;
+                final android.graphics.Bitmap bmp = raw != null ? cache.loadOrDecode(pathUrl, raw, maxW, maxH, rgb565) : null;
                 main.post(new Runnable() { @Override public void run() { cb.onResult(bmp); } });
             }
         });

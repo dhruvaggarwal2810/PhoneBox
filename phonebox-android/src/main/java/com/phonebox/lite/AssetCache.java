@@ -103,8 +103,8 @@ public final class AssetCache {
         }
     }
 
-    public Bitmap loadOrDecode(String key, byte[] bytes, int targetW, int targetH, boolean unusedRgb565) {
-        String memKey = key + "@" + targetW + "x" + targetH;
+    public Bitmap loadOrDecode(String key, byte[] bytes, int targetW, int targetH, boolean rgb565) {
+        String memKey = key + "@" + targetW + "x" + targetH + (rgb565 ? ":565" : "");
         Bitmap mem = getMemoryBitmap(memKey);
         if (mem != null) return mem;
         byte[] raw = bytes;
@@ -113,7 +113,7 @@ public final class AssetCache {
         if (raw == null) raw = readDiskBytes(key);
         else if (bytes != null) writeDiskBytes(key, raw);
         if (raw == null || raw.length == 0) return null;
-        Bitmap decoded = decodeSampled(raw, targetW, targetH, false);
+        Bitmap decoded = decodeSampled(raw, targetW, targetH, rgb565);
         if (decoded != null) {
             memCache.put(memKey, decoded);
         }
@@ -187,9 +187,9 @@ public final class AssetCache {
             }
             BitmapFactory.Options real = new BitmapFactory.Options();
             real.inSampleSize = inSample;
-            real.inPreferredConfig = Bitmap.Config.ARGB_8888;
-            real.inDither = false;
-            real.inPreferQualityOverSpeed = true;
+            real.inPreferredConfig = rgb565 ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
+            real.inDither = rgb565;
+            real.inPreferQualityOverSpeed = !rgb565;
             real.inPurgeable = true;
             real.inInputShareable = true;
             return BitmapFactory.decodeByteArray(raw, 0, raw.length, real);

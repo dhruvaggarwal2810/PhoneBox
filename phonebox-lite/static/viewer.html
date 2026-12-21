@@ -155,7 +155,7 @@ body.tb-hidden #toolbar{opacity:0;pointer-events:none;-webkit-transform:translat
 .nt-wc-sub{font-size:13px;color:#b8bec8}
 
 #nt-blush{background:#d9bec4;color:#2c141d}
-.nt-b-dial{position:relative;left:50%;top:50%;width:410px;height:410px;width:min(80vh,80vw);height:min(80vh,80vw);-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.18) 0%,transparent 70%)}
+.nt-b-dial{position:relative;left:50%;top:50%;width:410px;height:410px;width:min(80vh,80vw);height:min(80vh,80vw);-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);border-radius:50%;background:-webkit-radial-gradient(50% 50%,circle,rgba(255,255,255,.18) 0%,transparent 70%);background:radial-gradient(circle,rgba(255,255,255,.18) 0%,transparent 70%)}
 .nt-b-num{position:absolute;font-size:36px;font-size:min(7.2vh,7vw);font-weight:400;color:rgba(40,18,26,.65)}
 .nt-b12{top:3%;left:50%;-webkit-transform:translateX(-50%);transform:translateX(-50%)}.nt-b1{top:12%;right:22%;-webkit-transform:rotate(24deg);transform:rotate(24deg)}
 .nt-b2{top:28%;right:9%;-webkit-transform:rotate(52deg);transform:rotate(52deg)}.nt-b3{right:4%;top:50%;-webkit-transform:translateY(-50%) rotate(84deg);transform:translateY(-50%) rotate(84deg)}
@@ -186,7 +186,7 @@ body.tb-hidden #toolbar{opacity:0;pointer-events:none;-webkit-transform:translat
 .nt-nf-time{position:relative;top:46%;-webkit-transform:translateY(-50%);transform:translateY(-50%);font-size:320px;font-size:min(56vh,33vw);font-weight:700;line-height:.88;letter-spacing:-.06em;opacity:.88}
 #nt-nf-date{position:absolute;left:0;right:0;top:18px;font-size:22px;font-size:clamp(16px,3.6vh,24px);opacity:.62;font-weight:600}
 #nt-nightglass{background:-webkit-radial-gradient(50% 44%,circle,#260e16 0%,#06080f 65%,#010205 100%);background:radial-gradient(circle at 50% 44%,#260e16 0%,#06080f 65%,#010205 100%);text-align:center}
-.nt-ng-orb{position:absolute;left:50%;top:48%;width:380px;height:380px;width:min(68vh,54vw);height:min(68vh,54vw);-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(255,69,58,.24) 0%,rgba(90,120,255,.12) 48%,transparent 72%);-webkit-animation:ntPulse 5s ease-in-out infinite;animation:ntPulse 5s ease-in-out infinite;pointer-events:none}
+.nt-ng-orb{position:absolute;left:50%;top:48%;width:380px;height:380px;width:min(68vh,54vw);height:min(68vh,54vw);-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);border-radius:50%;background:-webkit-radial-gradient(50% 50%,circle,rgba(255,69,58,.24) 0%,rgba(90,120,255,.12) 48%,transparent 72%);background:radial-gradient(circle,rgba(255,69,58,.24) 0%,rgba(90,120,255,.12) 48%,transparent 72%);-webkit-animation:ntPulse 5s ease-in-out infinite;animation:ntPulse 5s ease-in-out infinite;pointer-events:none}
 .nt-ng-card{position:relative;top:48%;-webkit-transform:translateY(-50%);transform:translateY(-50%);width:94%;max-width:960px;margin:0 auto;padding:16px 20px;border-radius:38px;background:rgba(28,22,28,.56);border:1px solid rgba(255,255,255,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.32),0 24px 60px rgba(0,0,0,.65)}
 .nt-ng-time{font-size:260px;font-size:min(48vh,29vw);font-weight:700;letter-spacing:-.05em;line-height:.88;color:rgba(255,222,216,.9);text-shadow:0 4px 26px rgba(255,75,65,.36);font-family:-apple-system,'SF Pro Rounded','Segoe UI',Roboto,sans-serif}
 .nt-ng-meta{margin-top:10px;font-size:18px;font-size:clamp(15px,2.8vh,20px);color:rgba(255,180,174,.78);font-weight:600;letter-spacing:.5px}
@@ -331,7 +331,7 @@ body.tb-hidden #toolbar{opacity:0;pointer-events:none;-webkit-transform:translat
 }
 
 /* Focus, Notes, Apps, Settings */
-#nt-focus{text-align:center;padding:6vh 16px 68px;background:#040b07}
+#nt-focus{text-align:center;padding:36px 16px 68px;padding:6vh 16px 68px;background:#040b07}
 #nt-focus-orbit{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:0}
 .nt-f-inner{position:relative;z-index:2}
 #nt-f-status{font-size:15px;color:#7af6cc;letter-spacing:.4px}
@@ -399,7 +399,7 @@ noscript p{padding:20px}
   .nt-ml img,.nt-art-placeholder{width:110px;height:110px;line-height:110px;font-size:40px;margin-bottom:8px}
   .nt-mr{margin:0;height:52%;padding:28px 10px 96px}
   #nt-lyr-tools{bottom:118px;right:10px}
-  .nt-o-time{font-size:24vw}
+  .nt-o-time{font-size:112px;font-size:24vw}
   #nt-face-picker{bottom:108px}
   .nt-wp-thumb{width:46%}
 }
@@ -452,5 +452,5 @@ noscript p{padding:20px}
 <div id="nt-toast" role="status"></div>
 <div id="toolbar"><button id="viewer-menu" aria-label="Display controls" type="button">···</button><span id="status">CONNECTING</span><button id="toggle-mode" type="button">Desktop Mode</button><button id="toggle-awake" type="button">Awake</button><button id="nt-night-toggle" type="button">Night: Off</button><button id="nt-hide-toggle" type="button">Hide: 5s</button><button id="nt-time-toggle" type="button">Time: Default</button><button id="fullscreen" type="button">Full screen</button><button id="show-keyboard" type="button">Keyboard</button><button id="pair-again" type="button">Pair</button></div>
 <div id="keyboard"><input id="keyboard-input" type="text" autocomplete="off" placeholder="Type for the desktop note"><button id="send-text" type="button">Send</button><button id="backspace" type="button">Delete</button></div>
-<div id="pair"><div id="pair-card"><span class="caption">PHONEBOX DISPLAY · &copy; 2026 DHRUV AGGARWAL</span><h1>A familiar face.<br>A new home.</h1><p>Runs natively on your tablet to save desktop CPU, with one-tap Desktop Mode anytime.</p><form id="pair-form"><label for="code">Pairing code from your computer</label><input id="code" type="tel" maxlength="6" autocomplete="off" placeholder="000000"><button id="connect" type="submit">Connect Display</button></form><p id="pair-error" role="status"></p><p style="margin-top:12px"><a href="/download/PhoneBox.apk" style="display:block;text-align:center;padding:11px 14px;border-radius:14px;background:rgba(48,209,88,.18);border:1px solid rgba(48,209,88,.4);color:#30d158;font-weight:700;font-size:13px;text-decoration:none">Download Android APK (v2.7.0)</a></p><p id="fullscreen-note">Connect both devices to the same Wi-Fi.<br>Swipe up from bottom to show navigation.</p></div></div>
+<div id="pair"><div id="pair-card"><span class="caption">PHONEBOX DISPLAY · &copy; 2026 DHRUV AGGARWAL</span><h1>A familiar face.<br>A new home.</h1><p>Runs natively on your tablet to save desktop CPU, with one-tap Desktop Mode anytime.</p><form id="pair-form"><label for="code">Pairing code from your computer</label><input id="code" type="tel" maxlength="6" autocomplete="off" placeholder="000000"><button id="connect" type="submit">Connect Display</button></form><p id="pair-error" role="status"></p><p style="margin-top:12px"><a href="/download/PhoneBox.apk" style="display:block;text-align:center;padding:11px 14px;border-radius:14px;background:rgba(48,209,88,.18);border:1px solid rgba(48,209,88,.4);color:#30d158;font-weight:700;font-size:13px;text-decoration:none">Download Android APK (v2.7.1)</a></p><p id="fullscreen-note">Connect both devices to the same Wi-Fi.<br>Swipe up from bottom to show navigation.</p></div></div>
 <noscript><p>Enable JavaScript in Browser settings to use the display.</p></noscript><script>window.__pblUiVer="__PBL_UI_VER__";</script><script src="/viewer.js?v=__PBL_UI_VER__"></script></body></html>

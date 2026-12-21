@@ -81,10 +81,19 @@ function Stop-PhoneBox {
     }
 }
 
+function Test-FirewallAllowed {
+    try {
+        $r = Get-NetFirewallRule -DisplayName 'PhoneBox Lite HTTP (TCP 8780)' -ErrorAction SilentlyContinue
+        return ($r -and $r.Enabled -eq 'True')
+    } catch {
+        return $false
+    }
+}
+
 # Build clean dark Apple-inspired control window
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'PhoneBox Lite'
-$form.ClientSize = New-Object System.Drawing.Size(340, 224)
+$form.ClientSize = New-Object System.Drawing.Size(366, 268)
 $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedSingle
 $form.MaximizeBox = $false
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
@@ -94,31 +103,31 @@ $form.Font = New-Object System.Drawing.Font('Segoe UI', 10)
 
 $titleLbl = New-Object System.Windows.Forms.Label
 $titleLbl.Text = 'PhoneBox · © Dhruv Aggarwal'
-$titleLbl.Location = New-Object System.Drawing.Point(22, 18)
-$titleLbl.Size = New-Object System.Drawing.Size(210, 28)
+$titleLbl.Location = New-Object System.Drawing.Point(22, 16)
+$titleLbl.Size = New-Object System.Drawing.Size(226, 28)
 $titleLbl.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 14)
 $form.Controls.Add($titleLbl)
 
 $statusLbl = New-Object System.Windows.Forms.Label
 $statusLbl.Text = 'Checking...'
-$statusLbl.Location = New-Object System.Drawing.Point(200, 22)
-$statusLbl.Size = New-Object System.Drawing.Size(118, 22)
+$statusLbl.Location = New-Object System.Drawing.Point(228, 20)
+$statusLbl.Size = New-Object System.Drawing.Size(116, 22)
 $statusLbl.TextAlign = [System.Drawing.ContentAlignment]::MiddleRight
 $statusLbl.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9.5)
 $form.Controls.Add($statusLbl)
 
 $infoLbl = New-Object System.Windows.Forms.Label
 $infoLbl.Text = 'Click below to start your tablet companion.'
-$infoLbl.Location = New-Object System.Drawing.Point(22, 52)
-$infoLbl.Size = New-Object System.Drawing.Size(296, 46)
+$infoLbl.Location = New-Object System.Drawing.Point(22, 48)
+$infoLbl.Size = New-Object System.Drawing.Size(322, 54)
 $infoLbl.ForeColor = [System.Drawing.Color]::FromArgb(184, 190, 200)
 $infoLbl.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
 $form.Controls.Add($infoLbl)
 
 $toggleBtn = New-Object System.Windows.Forms.Button
 $toggleBtn.Text = 'Start PhoneBox'
-$toggleBtn.Location = New-Object System.Drawing.Point(22, 108)
-$toggleBtn.Size = New-Object System.Drawing.Size(296, 50)
+$toggleBtn.Location = New-Object System.Drawing.Point(22, 110)
+$toggleBtn.Size = New-Object System.Drawing.Size(322, 48)
 $toggleBtn.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $toggleBtn.FlatAppearance.BorderSize = 0
 $toggleBtn.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 12)
@@ -128,7 +137,7 @@ $form.Controls.Add($toggleBtn)
 $setupBtn = New-Object System.Windows.Forms.Button
 $setupBtn.Text = 'Open Setup Page'
 $setupBtn.Location = New-Object System.Drawing.Point(22, 168)
-$setupBtn.Size = New-Object System.Drawing.Size(142, 36)
+$setupBtn.Size = New-Object System.Drawing.Size(156, 36)
 $setupBtn.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $setupBtn.FlatAppearance.BorderSize = 0
 $setupBtn.BackColor = [System.Drawing.Color]::FromArgb(34, 39, 49)
@@ -139,8 +148,8 @@ $form.Controls.Add($setupBtn)
 
 $previewBtn = New-Object System.Windows.Forms.Button
 $previewBtn.Text = 'Preview Display'
-$previewBtn.Location = New-Object System.Drawing.Point(176, 168)
-$previewBtn.Size = New-Object System.Drawing.Size(142, 36)
+$previewBtn.Location = New-Object System.Drawing.Point(188, 168)
+$previewBtn.Size = New-Object System.Drawing.Size(156, 36)
 $previewBtn.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $previewBtn.FlatAppearance.BorderSize = 0
 $previewBtn.BackColor = [System.Drawing.Color]::FromArgb(34, 39, 49)
@@ -149,8 +158,42 @@ $previewBtn.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
 $previewBtn.Cursor = [System.Windows.Forms.Cursors]::Hand
 $form.Controls.Add($previewBtn)
 
+$fwBtn = New-Object System.Windows.Forms.Button
+$fwBtn.Text = 'Allow Wi-Fi (Firewall)'
+$fwBtn.Location = New-Object System.Drawing.Point(22, 214)
+$fwBtn.Size = New-Object System.Drawing.Size(156, 36)
+$fwBtn.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$fwBtn.FlatAppearance.BorderSize = 0
+$fwBtn.BackColor = [System.Drawing.Color]::FromArgb(255, 159, 10)
+$fwBtn.ForeColor = [System.Drawing.Color]::FromArgb(16, 18, 23)
+$fwBtn.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9.5)
+$fwBtn.Cursor = [System.Windows.Forms.Cursors]::Hand
+$form.Controls.Add($fwBtn)
+
+$usbBtn = New-Object System.Windows.Forms.Button
+$usbBtn.Text = 'Connect USB ADB'
+$usbBtn.Location = New-Object System.Drawing.Point(188, 214)
+$usbBtn.Size = New-Object System.Drawing.Size(156, 36)
+$usbBtn.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$usbBtn.FlatAppearance.BorderSize = 0
+$usbBtn.BackColor = [System.Drawing.Color]::FromArgb(34, 39, 49)
+$usbBtn.ForeColor = [System.Drawing.Color]::FromArgb(245, 245, 247)
+$usbBtn.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
+$usbBtn.Cursor = [System.Windows.Forms.Cursors]::Hand
+$form.Controls.Add($usbBtn)
+
 function Refresh-Ui {
     $alive = Test-ServerAlive
+    $fwOk = Test-FirewallAllowed
+    if ($fwOk) {
+        $fwBtn.Text = 'Wi-Fi Firewall: OK'
+        $fwBtn.BackColor = [System.Drawing.Color]::FromArgb(34, 39, 49)
+        $fwBtn.ForeColor = [System.Drawing.Color]::FromArgb(48, 209, 88)
+    } else {
+        $fwBtn.Text = 'Allow Wi-Fi (Firewall)'
+        $fwBtn.BackColor = [System.Drawing.Color]::FromArgb(255, 159, 10)
+        $fwBtn.ForeColor = [System.Drawing.Color]::FromArgb(16, 18, 23)
+    }
     Read-LogDetails
     if ($alive) {
         $statusLbl.Text = ([char]0x25CF) + ' Running'
@@ -162,10 +205,12 @@ function Refresh-Ui {
             (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -match '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' -and $_.InterfaceAlias -notmatch 'vEthernet|WSL|Loopback' } | Select-Object -First 1 -ExpandProperty IPAddress)
         } catch { '' }
         $urlText = if ($script:TabletUrl) { $script:TabletUrl } elseif ($ip) { "http://$($ip):8780/" } else { 'http://127.0.0.1:8780/' }
-        $pinText = if ($script:PairingCode) { "PIN: $($script:PairingCode) · Tap APK: $($urlText)download/PhoneBox.apk" } else { "Open Setup Page for PIN · $($urlText)download/PhoneBox.apk" }
-        $infoLbl.Text = "Tablet: $urlText`r`n$pinText"
+        $pinPart = if ($script:PairingCode) { "PIN: $($script:PairingCode)" } else { "Open Setup for PIN" }
+        $fwPart = if ($fwOk) { "Firewall: Open" } else { "Click Allow Wi-Fi below!" }
+        $infoLbl.Text = "Tablet: $urlText`r`n$pinPart · $fwPart`r`nAPK: $($urlText)download/PhoneBox.apk"
         $setupBtn.Enabled = $true
         $previewBtn.Enabled = $true
+        $usbBtn.Enabled = $true
     } else {
         $statusLbl.Text = ([char]0x25CB) + ' Stopped'
         $statusLbl.ForeColor = [System.Drawing.Color]::FromArgb(152, 152, 157)
@@ -175,6 +220,7 @@ function Refresh-Ui {
         $infoLbl.Text = 'Stopped. Click Start PhoneBox to connect your HP tablet.'
         $setupBtn.Enabled = $false
         $previewBtn.Enabled = $false
+        $usbBtn.Enabled = $false
     }
 }
 
@@ -199,6 +245,20 @@ $toggleBtn.Add_Click({
 
 $setupBtn.Add_Click({ Start-Process 'http://127.0.0.1:8780/setup' })
 $previewBtn.Add_Click({ Start-Process 'http://127.0.0.1:8780/' })
+$fwBtn.Add_Click({
+    $fwScript = Join-Path $AppDir 'allow-firewall.ps1'
+    if (Test-Path $fwScript) {
+        try {
+            Start-Process powershell -Verb RunAs -ArgumentList "-ExecutionPolicy Bypass -File `"$fwScript`""
+        } catch {}
+    }
+})
+$usbBtn.Add_Click({
+    $usbScript = Join-Path (Split-Path -Parent $AppDir) 'phonebox-android\connect-usb.ps1'
+    if (Test-Path $usbScript) {
+        Start-Process powershell -ArgumentList "-NoExit -ExecutionPolicy Bypass -File `"$usbScript`""
+    }
+})
 
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 2500

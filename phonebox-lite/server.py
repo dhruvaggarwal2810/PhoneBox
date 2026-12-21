@@ -1156,6 +1156,8 @@ class Handler(BaseHTTPRequestHandler):
             client = ipaddress.ip_address(self.client_address[0])
             host = self.headers.get("Host", "")
             parsed = urlsplit("http://" + host)
+            if parsed.hostname not in self.server.allowed_hosts:
+                self.server.allowed_hosts.update(local_addresses())
             valid_host = parsed.hostname in self.server.allowed_hosts and (parsed.port or 80) == self.server.server_port
         except ValueError:
             valid_host = False
@@ -1464,7 +1466,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/app/version":
             apk_path = ROOT.parent / "phonebox-android" / "dist" / "PhoneBox.apk"
             size = apk_path.stat().st_size if apk_path.is_file() else 0
-            self.reply(200, {"version": "2.7.0", "versionCode": 28, "available": apk_path.is_file(), "apkSize": size, "apkUrl": "/download/PhoneBox.apk"})
+            self.reply(200, {"version": "2.7.1", "versionCode": 29, "available": apk_path.is_file(), "apkSize": size, "apkUrl": "/download/PhoneBox.apk"})
             return
         if path.lower() in apk_routes:
             apk_path = ROOT.parent / "phonebox-android" / "dist" / "PhoneBox.apk"

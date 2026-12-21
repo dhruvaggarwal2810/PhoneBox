@@ -686,6 +686,7 @@ public final class DashboardViews {
         private final Handler h = new Handler(Looper.getMainLooper());
         private final int mode;
         private int accentColor = Color.parseColor("#5EF7C5");
+        private Shader cosmicGlowA, cosmicGlowB;
         private boolean active = false;
 
         private final Runnable frame = new Runnable() {
@@ -723,6 +724,16 @@ public final class DashboardViews {
         }
 
         @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            if (mode == MODE_COSMIC && w > 0 && h > 0) {
+                float glowR = Math.min(w, h) * 0.44f;
+                cosmicGlowA = new RadialGradient(w * 0.72f, h * 0.32f, glowR, Color.argb(44, 255, 118, 88), Color.TRANSPARENT, Shader.TileMode.CLAMP);
+                cosmicGlowB = new RadialGradient(w * 0.18f, h * 0.76f, glowR * 0.85f, Color.argb(38, 168, 120, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP);
+            }
+        }
+
+        @Override
         protected void onDetachedFromWindow() {
             setActive(false);
             super.onDetachedFromWindow();
@@ -736,9 +747,9 @@ public final class DashboardViews {
             if (mode == MODE_COSMIC) {
                 float glowR = Math.min(w, hPx) * 0.44f;
                 p.setStyle(Paint.Style.FILL);
-                p.setShader(new RadialGradient(w * 0.72f, hPx * 0.32f, glowR, Color.argb(44, 255, 118, 88), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                p.setShader(cosmicGlowA);
                 c.drawCircle(w * 0.72f, hPx * 0.32f, glowR, p);
-                p.setShader(new RadialGradient(w * 0.18f, hPx * 0.76f, glowR * 0.85f, Color.argb(38, 168, 120, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                p.setShader(cosmicGlowB);
                 c.drawCircle(w * 0.18f, hPx * 0.76f, glowR * 0.85f, p);
                 p.setShader(null);
 
@@ -942,12 +953,12 @@ public final class DashboardViews {
             LinearLayout sRow1 = new LinearLayout(ui.ctx);
             sRow1.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout cpuTile = buildStatTile("CPU", Color.parseColor("#F5F5F7"), Color.parseColor("#1D1D1F"), Color.parseColor("#464C54"), Color.parseColor("#E59B10"), GlyphView.CPU);
-            cpuValTv = (TextView) cpuTile.getTag(0x7f010001);
+            cpuValTv = (TextView) cpuTile.getTag(R.id.tag_stat_val);
             cpuTile.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { ui.nav.onNavigate("settings"); } });
 
             LinearLayout ramTile = buildStatTile("Memory", pal[1] == pal[0] ? Color.parseColor("#1C2028") : pal[1], pal[2], pal[3], pal[3], GlyphView.RAM);
-            ramValTv = (TextView) ramTile.getTag(0x7f010001);
-            ramSubTv = (TextView) ramTile.getTag(0x7f010002);
+            ramValTv = (TextView) ramTile.getTag(R.id.tag_stat_val);
+            ramSubTv = (TextView) ramTile.getTag(R.id.tag_stat_sub);
             LinearLayout.LayoutParams t1Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             t1Lp.rightMargin = ui.dp(8);
             sRow1.addView(cpuTile, t1Lp);
@@ -956,12 +967,12 @@ public final class DashboardViews {
             LinearLayout sRow2 = new LinearLayout(ui.ctx);
             sRow2.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout diskTile = buildStatTile("Storage", pal[1] == pal[0] ? Color.parseColor("#1C2028") : pal[1], pal[2], pal[3], pal[3], GlyphView.DISK);
-            diskValTv = (TextView) diskTile.getTag(0x7f010001);
-            diskSubTv = (TextView) diskTile.getTag(0x7f010002);
+            diskValTv = (TextView) diskTile.getTag(R.id.tag_stat_val);
+            diskSubTv = (TextView) diskTile.getTag(R.id.tag_stat_sub);
 
             LinearLayout netTile = buildStatTile("Network", pal[1] == pal[0] ? Color.parseColor("#1C2028") : pal[1], pal[2], pal[3], pal[3], GlyphView.NET);
-            netValTv = (TextView) netTile.getTag(0x7f010001);
-            netSubTv = (TextView) netTile.getTag(0x7f010002);
+            netValTv = (TextView) netTile.getTag(R.id.tag_stat_val);
+            netSubTv = (TextView) netTile.getTag(R.id.tag_stat_sub);
             sRow2.addView(diskTile, t1Lp);
             sRow2.addView(netTile, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
@@ -1152,8 +1163,8 @@ public final class DashboardViews {
             bot.addView(sub);
             tile.addView(bot);
 
-            tile.setTag(0x7f010001, val);
-            tile.setTag(0x7f010002, sub);
+            tile.setTag(R.id.tag_stat_val, val);
+            tile.setTag(R.id.tag_stat_sub, sub);
             return tile;
         }
 
@@ -1490,7 +1501,7 @@ public final class DashboardViews {
                         libModal.setVisibility(View.GONE);
                     }
                 });
-                ui.sync.loadBitmapAsync(url, 320, 200, false, new SyncEngine.DataCallback<Bitmap>() {
+                ui.sync.loadBitmapAsync(url, 180, 112, true, new SyncEngine.DataCallback<Bitmap>() {
                     @Override public void onResult(Bitmap bmp) { if (bmp != null) iv.setBitmap(bmp); }
                 });
             }
@@ -3144,7 +3155,7 @@ public final class DashboardViews {
             ghWrap.addView(ghBtn);
             col.addView(ghWrap);
 
-            TextView aboutTv = ui.makeLabel("PhoneBox v2.7.0 · © 2026 Dhruv Aggarwal · All rights reserved", 12, pal[3], false);
+            TextView aboutTv = ui.makeLabel("PhoneBox v2.7.1 · © 2026 Dhruv Aggarwal · All rights reserved", 12, pal[3], false);
             aboutTv.setGravity(Gravity.CENTER);
             aboutTv.setPadding(0, ui.dp(8), 0, ui.dp(4));
             col.addView(aboutTv);
