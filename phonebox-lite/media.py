@@ -16,6 +16,7 @@ class Media:
         self.state = {"available": False, "title": "", "artist": "", "status": "Stopped"}
         self.state_lock = threading.Lock()
         self.stop = threading.Event()
+        self.wake = threading.Event()
         self.active_until = time.monotonic() + 20.0
         self.last_sig = ""
         self.seq = 0
@@ -61,30 +62,32 @@ class Media:
             if self.closed:
                 return {"ok": False, "available": False}
             try:
-                if not self.process or self.process.poll() is not None:
+                fresh = not self.process or self.process.poll() is not None
+                if fresh:
                     self.start()
                 payload = {"action": action}
                 payload.update(extra)
                 self.process.stdin.write(json.dumps(payload) + "\n")
                 self.process.stdin.flush()
-                return self.output.get(timeout=6)
+                return self.output.get(timeout=18 if fresh else 6)
             except (OSError, ValueError, queue.Empty):
                 self.kill()
                 return {"ok": False, "available": False, "error": "Windows media session is unavailable."}
 
     def touch(self, seconds=18.0):
         self.active_until = max(self.active_until, time.monotonic() + seconds)
+        self.wake.set()
 
     def poll(self):
         while not self.stop.is_set():
             now = time.monotonic()
             idle_for = now - self.active_until
-            if idle_for > 35.0:
-                # Suspend the 100+ MB PowerShell SMTC worker cleanly when no client is active.
+            if idle_for > 180.0:
                 if self.process is not None:
                     with self.lock:
                         self.kill()
-                self.stop.wait(2.5)
+                self.wake.wait(2.5)
+                self.wake.clear()
                 continue
             state = self.call("state")
             sig = "%s|%s|%s|%s|%s|%s" % (
@@ -99,7 +102,8 @@ class Media:
             active = idle_for < 0
             playing = bool(state.get("available") and state.get("status") == "Playing")
             delay = 0.4 if (active and playing) else (1.8 if active else 4.0)
-            self.stop.wait(delay)
+            self.wake.wait(delay)
+            self.wake.clear()
 
     def peek_passive(self):
         with self.state_lock:
@@ -145,6 +149,7 @@ class Media:
 
     def close(self):
         self.stop.set()
+        self.wake.set()
         with self.lock:
             self.closed = True
             self.kill()

@@ -583,6 +583,15 @@ def deep_merge(base, patch):
 
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
+    allow_reuse_address = (os.name != "nt")
+
+    def server_bind(self):
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            try:
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            except OSError:
+                pass
+        super().server_bind()
 
     def __init__(self, address, token, stats=None, renderer_factory=None):
         super().__init__(address, Handler)
@@ -1944,6 +1953,30 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {"error": "Unknown control."})
 
 
+def _stop_prior_local_server(port):
+    if port <= 0:
+        return
+    try:
+        req = Request(
+            "http://127.0.0.1:%d/api/local/stop" % port,
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(req, timeout=1.5):
+            pass
+    except Exception:
+        return
+    deadline = time.monotonic() + 2.5
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+                pass
+            time.sleep(0.15)
+        except OSError:
+            break
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8780)
@@ -1953,6 +1986,8 @@ def main():
     args = parser.parse_args()
     config = ROOT / ".local" / "connection.json"
     config.parent.mkdir(exist_ok=True)
+    pid_file = ROOT / ".local" / ("server_%d.pid" % args.port)
+    _stop_prior_local_server(args.port)
     try:
         token = json.loads(config.read_text(encoding="utf-8"))["key"]
         if not isinstance(token, str) or len(token) != 64:
@@ -1976,6 +2011,10 @@ def main():
             server.native_bridge = None
     except (OSError, RuntimeError) as error:
         parser.exit(1, "Could not start PhoneBox Lite: %s\n" % error)
+    try:
+        pid_file.write_text(str(os.getpid()), encoding="utf-8")
+    except OSError:
+        pass
     print("\n  PHONEBOX LITE\n  Keep this window open while using the tablet.\n", flush=True)
     addresses = local_addresses() if args.bind == "0.0.0.0" else [args.bind]
     for address in addresses:
@@ -1993,6 +2032,10 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        try:
+            pid_file.unlink(missing_ok=True)
+        except OSError:
+            pass
         server.server_close()
 
 

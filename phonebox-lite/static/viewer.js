@@ -1358,7 +1358,7 @@
                     el('nt-m-prev').disabled = !ntMedia.available || ntMedia.canPrevious === false;
                     el('nt-m-next').disabled = !ntMedia.available || ntMedia.canNext === false;
                     var tKey = (ntMedia.title || '') + '|' + (ntMedia.artist || '');
-                    if (!ntMedia.available) { ntLyricsKey = ''; ntLyrics = []; ++ntLyricsRequest; text('nt-lyr-list', 'Play music on your desktop.'); }
+                    if (!ntMedia.available) { ntLyricsKey = ''; ntLyrics = []; ++ntLyricsRequest; text('nt-lyr-list', ntMedia.error || 'Play music on your desktop.'); }
                     else if (ntPage === 'music' && (tKey !== ntLyricsKey || (ntLyricsRetry && new Date().getTime() >= ntLyricsRetry))) { ntLyricsRetry = 0; ntLoadLyrics(tKey); }
                     if (ntPage === 'music') { ntSyncLyrics(); updateMusicLiveTimer(); }
                 }
