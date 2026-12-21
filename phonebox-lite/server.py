@@ -318,10 +318,10 @@ def fetch_daily_horoscope(sign):
     headers = {"User-Agent": "PhoneBoxLite/1.0"}
     url = "https://horoscope-app-api.vercel.app/api/v1/get-horoscope/daily?" + urlencode({"sign": sign, "day": "TODAY"})
     try:
-        with urlopen(Request(url, headers=headers), timeout=4) as resp:
+        with urlopen(Request(url, headers=headers), timeout=7) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
         data = raw.get("data") if isinstance(raw, dict) else None
-        text = str((data or {}).get("horoscope_data") or "").strip()
+        text = str((data or {}).get("horoscope") or (data or {}).get("horoscope_data") or "").strip()
         if text:
             return build_daily_horoscope_payload(sign, live_text=text, source="live")
     except Exception:
