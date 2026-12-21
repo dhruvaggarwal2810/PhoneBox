@@ -270,7 +270,7 @@ HOROSCOPE_CLOSINGS = (
 
 def normalize_zodiac_sign(sign):
     s = re.sub(r"[^a-z]", "", str(sign or "").lower())
-    return s if s in ZODIAC_MAP else "aries"
+    return s if s in ZODIAC_MAP else "scorpio"
 
 
 def build_daily_horoscope_payload(sign, live_text="", source="daily-offline", date_key=None):
@@ -308,6 +308,7 @@ def build_daily_horoscope_payload(sign, live_text="", source="daily-offline", da
         "luckyNumber": lucky_num,
         "luckyColor": lucky_color,
         "mood": mood,
+        "birthdate": "28 Oct" if sign == "scorpio" else "",
         "source": source if live_text else "daily-offline",
         "updatedAt": int(time.time() * 1000),
     }
@@ -551,7 +552,7 @@ def default_user_preferences():
             "layout": "split", "autoLyrics": True, "lyricSize": "large",
             "lyricOffset": 2.75, "visualizer": "bars", "autoMusicMode": False,
         },
-        "horoscope": {"sign": "aries"},
+        "horoscope": {"sign": "scorpio", "birthdate": "28/10/2026"},
         "routines": {
             "morning": {"enabled": False, "start": "06:30", "view": "clock", "face": "sky", "theme": "cream"},
             "work": {"enabled": False, "start": "09:30", "view": "home", "face": "hub", "theme": ""},

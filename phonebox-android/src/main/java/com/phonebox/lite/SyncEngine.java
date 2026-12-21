@@ -135,7 +135,7 @@ public final class SyncEngine {
     public volatile JSONArray todos = new JSONArray();
     public volatile JSONArray wallpapers = new JSONArray();
     public volatile JSONArray album = new JSONArray();
-    public volatile String horoscopeSign = "aries";
+    public volatile String horoscopeSign = "scorpio";
     public volatile JSONObject horoscopeData = null;
 
     private Socket activeSocket;
@@ -177,10 +177,13 @@ public final class SyncEngine {
         weatherCond = prefs.getString("weather_cond", "");
         weatherCity = prefs.getString("weather_city", "");
         weatherSunset = prefs.getString("weather_sunset", "--:--");
-        horoscopeSign = prefs.getString("horoscope_sign", "aries");
+        horoscopeSign = "scorpio";
         try {
             String hj = prefs.getString("horoscope_json", "");
-            if (hj.length() > 2) horoscopeData = new JSONObject(hj);
+            if (hj.length() > 2) {
+                JSONObject saved = new JSONObject(hj);
+                if ("scorpio".equals(saved.optString("sign", ""))) horoscopeData = saved;
+            }
         } catch (Exception ignored) {
             horoscopeData = null;
         }
@@ -1336,22 +1339,19 @@ public final class SyncEngine {
     private void applyHoroscope(JSONObject h) {
         if (h == null || !h.optBoolean("available", false)) return;
         String s = h.optString("sign", "");
-        if (s.length() > 0) horoscopeSign = s;
+        if (!"scorpio".equalsIgnoreCase(s)) return;
+        horoscopeSign = "scorpio";
         horoscopeData = h;
         prefs.edit()
-            .putString("horoscope_sign", horoscopeSign)
+            .putString("horoscope_sign", "scorpio")
             .putString("horoscope_json", h.toString())
             .apply();
     }
 
     public void loadHoroscope(final String signInput, final boolean force, final DataCallback<JSONObject> cb) {
-        final String sign = (signInput != null && signInput.trim().length() > 0)
-            ? signInput.trim().toLowerCase(java.util.Locale.US)
-            : horoscopeSign;
-        if (!sign.equals(horoscopeSign)) {
-            horoscopeSign = sign;
-            prefs.edit().putString("horoscope_sign", sign).apply();
-        }
+        final String sign = "scorpio";
+        horoscopeSign = "scorpio";
+        prefs.edit().putString("horoscope_sign", "scorpio").apply();
         String todayKey = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
         if (!force && horoscopeData != null
             && sign.equals(horoscopeData.optString("sign", ""))
@@ -1408,7 +1408,7 @@ public final class SyncEngine {
             {"aquarius", "Aquarius", "\u2652", "Jan 20 - Feb 18", "Air", "Uranus"},
             {"pisces", "Pisces", "\u2653", "Feb 19 - Mar 20", "Water", "Neptune"}
         };
-        String[] chosen = signs[0];
+        String[] chosen = signs[7];
         for (String[] s : signs) {
             if (s[0].equalsIgnoreCase(sign)) { chosen = s; break; }
         }

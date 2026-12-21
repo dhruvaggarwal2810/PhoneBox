@@ -733,18 +733,41 @@ public final class DashboardViews {
             if (w <= 0 || hPx <= 0) return;
             double t = "eco".equals(sync.getPerfMode()) ? 0.65 : (System.currentTimeMillis() * 0.0014);
             if (mode == MODE_COSMIC) {
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(1.5f);
-                p.setColor(Color.argb(42, 199, 164, 255));
-                c.drawCircle(w * 0.85f, hPx * 0.22f, Math.min(w, hPx) * 0.28f, p);
-                c.drawCircle(w * 0.14f, hPx * 0.78f, Math.min(w, hPx) * 0.22f, p);
                 p.setStyle(Paint.Style.FILL);
+                p.setColor(Color.argb(34, 255, 118, 88));
+                c.drawCircle(w * 0.72f, hPx * 0.28f, Math.min(w, hPx) * 0.34f, p);
+                p.setColor(Color.argb(30, 168, 120, 255));
+                c.drawCircle(w * 0.18f, hPx * 0.76f, Math.min(w, hPx) * 0.28f, p);
+
+                // Scorpius constellation star map across the sky
+                float[][] scStars = {
+                    {0.16f, 0.22f}, {0.21f, 0.34f}, {0.24f, 0.48f},
+                    {0.34f, 0.38f}, {0.46f, 0.44f}, {0.58f, 0.56f},
+                    {0.65f, 0.70f}, {0.74f, 0.77f}, {0.83f, 0.73f}, {0.86f, 0.62f}
+                };
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(1.6f);
+                p.setColor(Color.argb(46, 255, 213, 132));
+                c.drawLine(scStars[0][0] * w, scStars[0][1] * hPx, scStars[3][0] * w, scStars[3][1] * hPx, p);
+                c.drawLine(scStars[1][0] * w, scStars[1][1] * hPx, scStars[3][0] * w, scStars[3][1] * hPx, p);
+                c.drawLine(scStars[2][0] * w, scStars[2][1] * hPx, scStars[3][0] * w, scStars[3][1] * hPx, p);
+                for (int si = 3; si < scStars.length - 1; si++) {
+                    c.drawLine(scStars[si][0] * w, scStars[si][1] * hPx, scStars[si + 1][0] * w, scStars[si + 1][1] * hPx, p);
+                }
+
+                p.setStyle(Paint.Style.FILL);
+                for (int si = 0; si < scStars.length; si++) {
+                    float pulse = 0.5f + 0.5f * (float) Math.sin(t * 1.9 + si * 0.9);
+                    boolean antares = (si == 4);
+                    p.setColor(antares ? Color.argb(Math.round(170 + 80 * pulse), 255, 146, 102) : Color.argb(Math.round(120 + 95 * pulse), 255, 224, 165));
+                    c.drawCircle(scStars[si][0] * w, scStars[si][1] * hPx, antares ? (4.4f + 1.4f * pulse) : (2.2f + 0.8f * pulse), p);
+                }
                 for (int i = 0; i < 18; i++) {
                     float sx = ((i * 197 + 43) % 100) / 100f * w;
                     float sy = ((i * 131 + 19) % 100) / 100f * hPx;
-                    int alpha = 55 + Math.round(145f * (float) (0.5 + 0.5 * Math.sin(t * 1.8 + i * 1.3)));
-                    p.setColor(Color.argb(alpha, (i % 3 == 0) ? 255 : 205, (i % 3 == 0) ? 215 : 190, (i % 3 == 0) ? 140 : 255));
-                    c.drawCircle(sx, sy, (i % 4 == 0) ? 3.2f : 1.9f, p);
+                    int alpha = 45 + Math.round(125f * (float) (0.5 + 0.5 * Math.sin(t * 1.7 + i * 1.3)));
+                    p.setColor(Color.argb(alpha, (i % 3 == 0) ? 255 : 210, (i % 3 == 0) ? 215 : 195, (i % 3 == 0) ? 160 : 255));
+                    c.drawCircle(sx, sy, (i % 4 == 0) ? 2.6f : 1.6f, p);
                 }
             } else if (mode == MODE_REEDED) {
                 float ox = w * (0.28f + 0.12f * (float) Math.sin(t * 0.55));
@@ -3151,7 +3174,7 @@ public final class DashboardViews {
         }
     }
 
-    /** Daily Horoscope Window with all 12 zodiac signs, cached live reading & offline daily engine. */
+    /** Personalized Scorpio (28 Oct) Daily Horoscope Window with constellation backdrop & live daily sync. */
     public static final class HoroscopePanel {
         public final FrameLayout root;
         private final DashboardViews ui;
@@ -3174,16 +3197,6 @@ public final class DashboardViews {
         private final LinearLayout bodySplit;
         private final LinearLayout leftCard;
         private final LinearLayout rightCol;
-        private final List<Button> signButtons = new ArrayList<Button>();
-        private final String[] signIds = {
-            "aries", "taurus", "gemini", "cancer", "leo", "virgo",
-            "libra", "scorpio", "sagittarius", "capricorn", "aquarius", "pisces"
-        };
-        private final String[] signLabels = {
-            "\u2648 Aries", "\u2649 Taurus", "\u264A Gemini", "\u264B Cancer",
-            "\u264C Leo", "\u264D Virgo", "\u264E Libra", "\u264F Scorpio",
-            "\u2650 Sagittarius", "\u2651 Capricorn", "\u2652 Aquarius", "\u2653 Pisces"
-        };
         private boolean isPortrait = false;
         private boolean loadedOnce = false;
 
@@ -3202,7 +3215,7 @@ public final class DashboardViews {
             };
             GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.parseColor("#0D1226"), Color.parseColor("#181D3D"), Color.parseColor("#090B16")}
+                new int[]{Color.parseColor("#080B16"), Color.parseColor("#18122E"), Color.parseColor("#0B0814")}
             );
             root.setBackground(bg);
 
@@ -3211,55 +3224,41 @@ public final class DashboardViews {
 
             LinearLayout inner = new LinearLayout(ui.ctx);
             inner.setOrientation(LinearLayout.VERTICAL);
-            inner.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(66));
+            inner.setPadding(ui.dp(20), ui.dp(16), ui.dp(20), ui.dp(66));
 
-            // Top Header
+            // Top Personalized Editorial Header (Scorpio Only)
             LinearLayout hdr = new LinearLayout(ui.ctx);
             hdr.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout titleCol = new LinearLayout(ui.ctx);
             titleCol.setOrientation(LinearLayout.VERTICAL);
-            TextView titleTv = ui.makeLabel("Daily Horoscope", 22, Color.WHITE, true);
-            dateTv = ui.makeLabel("Today's Cosmic Forecast", 12, Color.parseColor("#B5C2E3"), false);
+            TextView eyeTv = ui.makeLabel("MY DAILY HOROSCOPE · BORN 28 OCT", 10.5f, Color.parseColor("#FF9E7A"), true);
+            TextView titleTv = ui.makeLabel("Scorpio", 26, Color.WHITE, true);
+            dateTv = ui.makeLabel("Today's Personalized Alignment", 12.5f, Color.parseColor("#B5C2E3"), false);
+            titleCol.addView(eyeTv);
             titleCol.addView(titleTv);
             titleCol.addView(dateTv);
             hdr.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-            Button refBtn = ui.makePillBtn("Refresh", Color.parseColor("#26C7A4FF"), Color.parseColor("#E9DCFF"));
+            TextView bdayBadge = ui.makeLabel("28 OCT · SCORPIUS", 10.5f, Color.parseColor("#FFD584"), true);
+            bdayBadge.setPadding(ui.dp(11), ui.dp(6), ui.dp(11), ui.dp(6));
+            bdayBadge.setBackground(roundRect(Color.parseColor("#1EFFD584"), Color.parseColor("#44FFD584"), ui.dp(999), ui.dp(1)));
+
+            Button refBtn = ui.makePillBtn("Refresh", Color.parseColor("#24FFFFFF"), Color.parseColor("#F3EAFF"));
             refBtn.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { loadSign(ui.sync.horoscopeSign, true); }
+                @Override public void onClick(View v) { loadSign(true); }
             });
-            Button menuBtn = ui.makePillBtn("Menu", Color.parseColor("#24FFFFFF"), Color.WHITE);
+            Button menuBtn = ui.makePillBtn("Menu", Color.parseColor("#1FFFFFFF"), Color.WHITE);
             menuBtn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { ui.nav.onRevealDock(); }
             });
             LinearLayout.LayoutParams bSp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             bSp.leftMargin = ui.dp(8);
-            hdr.addView(refBtn);
+            hdr.addView(bdayBadge);
+            hdr.addView(refBtn, bSp);
             hdr.addView(menuBtn, bSp);
-            inner.addView(hdr, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-            // 12 Zodiac sign selector bar
-            HorizontalScrollView signSv = new HorizontalScrollView(ui.ctx);
-            signSv.setHorizontalScrollBarEnabled(false);
-            signSv.setOverScrollMode(View.OVER_SCROLL_NEVER);
-            LinearLayout signRow = new LinearLayout(ui.ctx);
-            signRow.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams sSp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            sSp.rightMargin = ui.dp(6);
-            for (int i = 0; i < signIds.length; i++) {
-                final String sid = signIds[i];
-                Button sb = ui.makePillBtn(signLabels[i], Color.parseColor("#22FFFFFF"), Color.parseColor("#D5DCF0"));
-                sb.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { loadSign(sid, false); }
-                });
-                signButtons.add(sb);
-                signRow.addView(sb, sSp);
-            }
-            signSv.addView(signRow);
-            LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            svLp.topMargin = ui.dp(10);
-            svLp.bottomMargin = ui.dp(12);
-            inner.addView(signSv, svLp);
+            LinearLayout.LayoutParams hdrLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            hdrLp.bottomMargin = ui.dp(14);
+            inner.addView(hdr, hdrLp);
 
             // Main Split Card Area
             bodySplit = new LinearLayout(ui.ctx);
@@ -3267,55 +3266,81 @@ public final class DashboardViews {
 
             leftCard = new LinearLayout(ui.ctx);
             leftCard.setOrientation(LinearLayout.VERTICAL);
-            leftCard.setPadding(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(16));
-            leftCard.setBackground(roundRect(Color.parseColor("#1AFFFFFF"), Color.parseColor("#2CFFFFFF"), ui.dp(24), ui.dp(1)));
+            leftCard.setPadding(ui.dp(20), ui.dp(18), ui.dp(20), ui.dp(16));
+            leftCard.setBackground(roundRect(Color.parseColor("#18FFFFFF"), Color.parseColor("#32FFFFFF"), ui.dp(26), ui.dp(1)));
 
             LinearLayout heroRow = new LinearLayout(ui.ctx);
             heroRow.setGravity(Gravity.CENTER_VERTICAL);
-            symbolTv = ui.makeLabel("\u2648", 38, Color.parseColor("#FFD584"), true);
-            symbolTv.setPadding(0, 0, ui.dp(14), 0);
+            FrameLayout symBadge = new FrameLayout(ui.ctx);
+            symBadge.setBackground(roundRect(Color.parseColor("#22FFD584"), Color.parseColor("#44FFD584"), ui.dp(16), ui.dp(1)));
+            symbolTv = ui.makeLabel("\u264F", 30, Color.parseColor("#FFD584"), true);
+            symbolTv.setGravity(Gravity.CENTER);
+            symBadge.addView(symbolTv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            FrameLayout.LayoutParams sbWrap = new FrameLayout.LayoutParams(ui.dp(50), ui.dp(50));
             LinearLayout heroMeta = new LinearLayout(ui.ctx);
             heroMeta.setOrientation(LinearLayout.VERTICAL);
-            signNameTv = ui.makeLabel("Aries", 22, Color.WHITE, true);
-            signDatesTv = ui.makeLabel("Mar 21 - Apr 19 · Fire · Mars", 12, Color.parseColor("#B5C2E3"), false);
+            heroMeta.setPadding(ui.dp(14), 0, ui.dp(8), 0);
+            signNameTv = ui.makeLabel("Scorpio", 21, Color.WHITE, true);
+            signDatesTv = ui.makeLabel("Oct 23 - Nov 21 · Water · Pluto", 12, Color.parseColor("#B5C2E3"), false);
             heroMeta.addView(signNameTv);
             heroMeta.addView(signDatesTv);
-            heroRow.addView(symbolTv);
+            heroRow.addView(symBadge, sbWrap);
             heroRow.addView(heroMeta, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             sourceBadgeTv = ui.makeLabel("DAILY", 10, Color.parseColor("#0B0E18"), true);
-            sourceBadgeTv.setPadding(ui.dp(9), ui.dp(4), ui.dp(9), ui.dp(4));
+            sourceBadgeTv.setPadding(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4));
             sourceBadgeTv.setBackground(roundRect(Color.parseColor("#FFD584"), Color.TRANSPARENT, ui.dp(999), 0));
             heroRow.addView(sourceBadgeTv);
             leftCard.addView(heroRow);
 
+            View divider = new View(ui.ctx);
+            divider.setBackgroundColor(Color.parseColor("#1FFFFFFF"));
+            LinearLayout.LayoutParams dvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(1));
+            dvLp.topMargin = ui.dp(12);
+            dvLp.bottomMargin = ui.dp(4);
+            leftCard.addView(divider, dvLp);
+
             ScrollView rSv = new ScrollView(ui.ctx);
             rSv.setVerticalScrollBarEnabled(false);
-            readingTv = ui.makeLabel("Loading your daily cosmic guidance...", 17, Color.parseColor("#F5F7FF"), false);
-            readingTv.setLineSpacing(ui.dp(4), 1.25f);
-            readingTv.setPadding(0, ui.dp(12), 0, ui.dp(4));
+            readingTv = ui.makeLabel("Loading your daily Scorpio guidance...", 18.5f, Color.parseColor("#F5F7FF"), false);
+            readingTv.setLineSpacing(ui.dp(5), 1.28f);
+            readingTv.setPadding(0, ui.dp(10), 0, ui.dp(8));
             rSv.addView(readingTv);
             leftCard.addView(rSv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-            // Right side: Lucky stats + Love / Career / Wellness meters
+            LinearLayout traitsRow = new LinearLayout(ui.ctx);
+            traitsRow.setGravity(Gravity.CENTER_VERTICAL);
+            traitsRow.setPadding(0, ui.dp(6), 0, 0);
+            String[] traits = {"WATER ELEMENT", "PLUTO & MARS", "ANTARES \u2605"};
+            for (int ti = 0; ti < traits.length; ti++) {
+                TextView tr = ui.makeLabel(traits[ti], 9.5f, Color.parseColor("#CBD6F2"), true);
+                tr.setPadding(ui.dp(9), ui.dp(4), ui.dp(9), ui.dp(4));
+                tr.setBackground(roundRect(Color.parseColor("#1AFFFFFF"), Color.parseColor("#24FFFFFF"), ui.dp(999), ui.dp(1)));
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (ti > 0) tlp.leftMargin = ui.dp(6);
+                traitsRow.addView(tr, tlp);
+            }
+            leftCard.addView(traitsRow);
+
+            // Right side: Lucky bento tiles + Love / Career / Energy meters
             rightCol = new LinearLayout(ui.ctx);
             rightCol.setOrientation(LinearLayout.VERTICAL);
 
             LinearLayout chipRow = new LinearLayout(ui.ctx);
             chipRow.setOrientation(LinearLayout.HORIZONTAL);
             luckyNumTv = addMiniStat(chipRow, "LUCKY NO.", "--", Color.parseColor("#FFD584"));
-            luckyColorTv = addMiniStat(chipRow, "LUCKY COLOR", "--", Color.parseColor("#C7A4FF"));
+            luckyColorTv = addMiniStat(chipRow, "COLOR", "--", Color.parseColor("#C7A4FF"));
             moodTv = addMiniStat(chipRow, "MOOD", "--", Color.parseColor("#7CE8D0"));
             rightCol.addView(chipRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             LinearLayout metersCard = new LinearLayout(ui.ctx);
             metersCard.setOrientation(LinearLayout.VERTICAL);
-            metersCard.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
-            metersCard.setBackground(roundRect(Color.parseColor("#16FFFFFF"), Color.parseColor("#24FFFFFF"), ui.dp(22), ui.dp(1)));
+            metersCard.setPadding(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(14));
+            metersCard.setBackground(roundRect(Color.parseColor("#18FFFFFF"), Color.parseColor("#2CFFFFFF"), ui.dp(24), ui.dp(1)));
             LinearLayout.LayoutParams mcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
             mcLp.topMargin = ui.dp(10);
 
-            TextView mHdr = ui.makeLabel("TODAY'S ALIGNMENT", 11, Color.parseColor("#B5C2E3"), true);
-            mHdr.setPadding(0, 0, 0, ui.dp(8));
+            TextView mHdr = ui.makeLabel("SCORPIO DAILY ALIGNMENT", 11, Color.parseColor("#FF9E7A"), true);
+            mHdr.setPadding(0, 0, 0, ui.dp(10));
             metersCard.addView(mHdr);
 
             View[] barsOut = new View[2];
@@ -3325,6 +3350,9 @@ public final class DashboardViews {
             careerBarFill = barsOut[0];
             wellnessValTv = addScoreBar(metersCard, "Energy & Vitality", Color.parseColor("#5AE6B5"), barsOut);
             wellnessBarFill = barsOut[0];
+            metersCard.addView(new View(ui.ctx), new LinearLayout.LayoutParams(1, 0, 1f));
+            TextView ownTv = ui.makeLabel("© 2026 Dhruv Aggarwal · All rights reserved", 9.5f, Color.parseColor("#8E9BB8"), false);
+            metersCard.addView(ownTv);
             rightCol.addView(metersCard, mcLp);
 
             LinearLayout.LayoutParams lcLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.58f);
@@ -3334,19 +3362,19 @@ public final class DashboardViews {
             inner.addView(bodySplit, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
             root.addView(inner, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            renderPayload(ui.sync.horoscopeData != null ? ui.sync.horoscopeData : SyncEngine.buildOfflineHoroscope(ui.sync.horoscopeSign));
+            renderPayload(ui.sync.horoscopeData != null ? ui.sync.horoscopeData : SyncEngine.buildOfflineHoroscope("scorpio"));
         }
 
         private TextView addMiniStat(LinearLayout parent, String label, String val, int accent) {
             LinearLayout box = new LinearLayout(ui.ctx);
             box.setOrientation(LinearLayout.VERTICAL);
-            box.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10));
-            box.setBackground(roundRect(Color.parseColor("#18FFFFFF"), Color.parseColor("#24FFFFFF"), ui.dp(18), ui.dp(1)));
-            TextView lblTv = ui.makeLabel(label, 9, Color.parseColor("#A7B4D6"), true);
-            TextView valTv = ui.makeLabel(val, 14, accent, true);
+            box.setPadding(ui.dp(12), ui.dp(11), ui.dp(12), ui.dp(11));
+            box.setBackground(roundRect(Color.parseColor("#18FFFFFF"), Color.parseColor("#2AFFFFFF"), ui.dp(20), ui.dp(1)));
+            TextView lblTv = ui.makeLabel(label, 9.5f, Color.parseColor("#A7B4D6"), true);
+            TextView valTv = ui.makeLabel(val, 15.5f, accent, true);
             valTv.setSingleLine(true);
             valTv.setEllipsize(TextUtils.TruncateAt.END);
-            valTv.setPadding(0, ui.dp(3), 0, 0);
+            valTv.setPadding(0, ui.dp(4), 0, 0);
             box.addView(lblTv);
             box.addView(valTv);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -3358,9 +3386,9 @@ public final class DashboardViews {
         private TextView addScoreBar(LinearLayout parent, String title, int color, View[] fillOut) {
             LinearLayout row = new LinearLayout(ui.ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(0, ui.dp(4), 0, ui.dp(4));
-            TextView nameTv = ui.makeLabel(title, 13, Color.parseColor("#E6ECFF"), true);
-            TextView pctTv = ui.makeLabel("85%", 13, color, true);
+            row.setPadding(0, ui.dp(4), 0, ui.dp(5));
+            TextView nameTv = ui.makeLabel(title, 13.5f, Color.parseColor("#EDF1FF"), true);
+            TextView pctTv = ui.makeLabel("85%", 13.5f, color, true);
             row.addView(nameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             row.addView(pctTv);
             parent.addView(row);
@@ -3370,8 +3398,8 @@ public final class DashboardViews {
             View fill = new View(ui.ctx);
             fill.setBackground(roundRect(color, Color.TRANSPARENT, ui.dp(999), 0));
             track.addView(fill, new FrameLayout.LayoutParams(ui.dp(120), ViewGroup.LayoutParams.MATCH_PARENT));
-            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(8));
-            tLp.bottomMargin = ui.dp(8);
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(10));
+            tLp.bottomMargin = ui.dp(10);
             parent.addView(track, tLp);
             fillOut[0] = fill;
             return pctTv;
@@ -3393,22 +3421,12 @@ public final class DashboardViews {
             }
         }
 
-        private void loadSign(String sign, boolean force) {
-            styleButtons(sign);
-            ui.sync.loadHoroscope(sign, force, new SyncEngine.DataCallback<JSONObject>() {
+        private void loadSign(boolean force) {
+            ui.sync.loadHoroscope("scorpio", force, new SyncEngine.DataCallback<JSONObject>() {
                 @Override public void onResult(JSONObject res) {
                     if (res != null) renderPayload(res);
                 }
             });
-        }
-
-        private void styleButtons(String activeSign) {
-            for (int i = 0; i < signButtons.size(); i++) {
-                boolean sel = signIds[i].equals(activeSign);
-                Button b = signButtons.get(i);
-                b.setBackground(roundRect(sel ? Color.parseColor("#FFD584") : Color.parseColor("#1EFFFFFF"), Color.parseColor("#2AFFFFFF"), ui.dp(999), ui.dp(1)));
-                b.setTextColor(sel ? Color.parseColor("#0D1226") : Color.parseColor("#E3E9FA"));
-            }
         }
 
         private void setBarWidth(final View fill, final int pct) {
@@ -3426,14 +3444,12 @@ public final class DashboardViews {
 
         public void renderPayload(JSONObject h) {
             if (h == null) return;
-            String sign = h.optString("sign", ui.sync.horoscopeSign);
-            styleButtons(sign);
-            setIfDiff(dateTv, h.optString("date", "Today's Horoscope") + " · Personalized Daily Guide");
-            setIfDiff(symbolTv, h.optString("symbol", "\u2648"));
-            setIfDiff(signNameTv, h.optString("name", "Aries"));
-            setIfDiff(signDatesTv, h.optString("dates", "") + " · " + h.optString("element", "") + " · " + h.optString("planet", ""));
+            setIfDiff(dateTv, h.optString("date", "Today's Horoscope") + " · Personalized Scorpio Forecast");
+            setIfDiff(symbolTv, h.optString("symbol", "\u264F"));
+            setIfDiff(signNameTv, h.optString("name", "Scorpio"));
+            setIfDiff(signDatesTv, h.optString("dates", "Oct 23 - Nov 21") + " · " + h.optString("element", "Water") + " · " + h.optString("planet", "Pluto"));
             boolean live = "live".equals(h.optString("source", ""));
-            setIfDiff(sourceBadgeTv, live ? "LIVE DAILY" : "DAILY CACHE");
+            setIfDiff(sourceBadgeTv, live ? "LIVE DAILY" : "DAILY GUIDE");
             setIfDiff(readingTv, h.optString("horoscope", ""));
             setIfDiff(luckyNumTv, String.valueOf(h.optInt("luckyNumber", 7)));
             setIfDiff(luckyColorTv, h.optString("luckyColor", "Gold"));
@@ -3456,7 +3472,7 @@ public final class DashboardViews {
         public void refresh() {
             if (!loadedOnce) {
                 loadedOnce = true;
-                loadSign(ui.sync.horoscopeSign, false);
+                loadSign(false);
             } else if (ui.sync.horoscopeData != null) {
                 renderPayload(ui.sync.horoscopeData);
             }

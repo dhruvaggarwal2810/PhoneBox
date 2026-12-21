@@ -14,7 +14,7 @@
     var ntNoteDirty = false, ntNoteTimer, ntNoteSending = false, ntDraft = '', ntFocusDirty = false, ntFocusSending = false;
     var ntConnected = false, ntPollGeneration = 0, ntLastSlide = 0, ntPhoto = '', ntLastLyric = -2;
     var ntPlain = '', ntFollow = true, ntOffset = 0, ntLyricsRetry = 0, ntLyricsRequest = 0, ntFullLyrics = false;
-    var ntHoroSign = readStore('pbl-nt-horo-sign', 'aries'), ntHoroData = null, ntSlideOutTimer = null, ntFocusOrbitTimer = null, ntMotionTimer = null;
+    var ntHoroSign = 'scorpio', ntHoroData = null, ntSlideOutTimer = null, ntFocusOrbitTimer = null, ntMotionTimer = null;
     var ntLyricSize = readStore('pbl-nt-lsize', '27'), ntTheme = readStore('pbl-nt-theme', ''), ntLayout = readStore('pbl-nt-layout', 'desk');
     var ntDim = Number(readStore('pbl-nt-dim', '0')) || 0, ntWpUrl = readStore('pbl-nt-wp', ''), ntWpItems = [], ntWpCat = 'All';
     var ntPhotoOptions = { mode: 'auto', interval: 30, x: 50, y: 50, clock: 'top', shade: 15 };
@@ -750,11 +750,31 @@
             }
             ctx.globalAlpha = 1;
         } else if (ntPage === 'horoscope') {
+            var scS = [
+                [0.16, 0.22], [0.21, 0.34], [0.24, 0.48],
+                [0.34, 0.38], [0.46, 0.44], [0.58, 0.56],
+                [0.65, 0.70], [0.74, 0.77], [0.83, 0.73], [0.86, 0.62]
+            ];
+            ctx.fillStyle = '#ff7658'; ctx.globalAlpha = 0.14;
+            ctx.beginPath(); ctx.arc(pw * 0.72, ph * 0.28, Math.min(pw, ph) * 0.32, 0, Math.PI * 2, false); ctx.fill();
+            ctx.strokeStyle = '#ffd584'; ctx.lineWidth = 1.4; ctx.globalAlpha = 0.2;
+            ctx.beginPath();
+            ctx.moveTo(scS[0][0] * pw, scS[0][1] * ph); ctx.lineTo(scS[3][0] * pw, scS[3][1] * ph);
+            ctx.moveTo(scS[1][0] * pw, scS[1][1] * ph); ctx.lineTo(scS[3][0] * pw, scS[3][1] * ph);
+            ctx.moveTo(scS[2][0] * pw, scS[2][1] * ph); ctx.lineTo(scS[3][0] * pw, scS[3][1] * ph);
+            for (i = 3; i < scS.length - 1; i++) { ctx.lineTo(scS[i + 1][0] * pw, scS[i + 1][1] * ph); }
+            ctx.stroke();
+            for (i = 0; i < scS.length; i++) {
+                var sp = 0.5 + 0.5 * Math.sin(t * 1.9 + i * 0.9);
+                ctx.fillStyle = i === 4 ? '#ff9266' : '#ffe0a5';
+                ctx.globalAlpha = i === 4 ? (0.65 + 0.32 * sp) : (0.45 + 0.38 * sp);
+                ctx.beginPath(); ctx.arc(scS[i][0] * pw, scS[i][1] * ph, i === 4 ? (4.2 + 1.4 * sp) : (2 + 0.8 * sp), 0, Math.PI * 2, false); ctx.fill();
+            }
             for (i = 0; i < 16; i++) {
                 var hx = ((i * 197 + 43) % 100) / 100 * pw, hy = ((i * 131 + 19) % 100) / 100 * ph;
                 ctx.fillStyle = i % 3 === 0 ? '#ffd584' : '#c7a4ff';
-                ctx.globalAlpha = 0.2 + 0.5 * (0.5 + 0.5 * Math.sin(t * 1.6 + i * 1.2));
-                ctx.beginPath(); ctx.arc(hx, hy, i % 4 === 0 ? 2.6 : 1.5, 0, Math.PI * 2, false); ctx.fill();
+                ctx.globalAlpha = 0.16 + 0.45 * (0.5 + 0.5 * Math.sin(t * 1.6 + i * 1.2));
+                ctx.beginPath(); ctx.arc(hx, hy, i % 4 === 0 ? 2.4 : 1.4, 0, Math.PI * 2, false); ctx.fill();
             }
             ctx.globalAlpha = 1;
         }
@@ -1337,9 +1357,9 @@
                     else if (ntPage === 'music' && (tKey !== ntLyricsKey || (ntLyricsRetry && new Date().getTime() >= ntLyricsRetry))) { ntLyricsRetry = 0; ntLoadLyrics(tKey); }
                     if (ntPage === 'music') { ntSyncLyrics(); updateMusicLiveTimer(); }
                 }
-                if (data.horoscope && !ntHoroData) {
+                if (data.horoscope && !ntHoroData && (!data.horoscope.sign || data.horoscope.sign === 'scorpio')) {
                     ntHoroData = data.horoscope;
-                    if (data.horoscope.sign) { ntHoroSign = data.horoscope.sign; saveStore('pbl-nt-horo-sign', ntHoroSign); }
+                    ntHoroSign = 'scorpio'; saveStore('pbl-nt-horo-sign', 'scorpio');
                     if (ntPage === 'horoscope') { renderNtHoroscope(); }
                 }
                 ntAlbum = data.album && data.album.length ? data.album : [
@@ -1631,33 +1651,13 @@
     refreshOffsetLabel();
 
     function renderNtHoroscope() {
-        var bar = el('nt-horo-signs');
-        if (bar && !bar._built) {
-            bar._built = true;
-            var html = '';
-            for (var i = 0; i < ZODIAC_LIST.length; i++) {
-                var z = ZODIAC_LIST[i];
-                html += '<button type="button" data-hz="' + z.id + '">' + z.sym + ' ' + z.name + '</button>';
-            }
-            bar.innerHTML = html;
-            var hBtns = bar.getElementsByTagName('button');
-            for (var b = 0; b < hBtns.length; b++) {
-                hBtns[b].onclick = function () { ntLoadHoroscope(this.getAttribute('data-hz'), false, true); };
-            }
-        }
-        if (bar) {
-            var btns = bar.getElementsByTagName('button');
-            for (var j = 0; j < btns.length; j++) {
-                btns[j].className = btns[j].getAttribute('data-hz') === ntHoroSign ? 'sel' : '';
-            }
-        }
         var d = ntHoroData;
         if (!d) { return; }
-        text('nt-horo-date', (d.date || 'Today') + ' \u00B7 Personalized Daily Guide');
-        text('nt-horo-sym', d.symbol || '\u2648');
-        text('nt-horo-src', d.source === 'live' ? 'LIVE DAILY' : 'DAILY CACHE');
-        text('nt-horo-name', d.name || 'Aries');
-        text('nt-horo-meta', (d.dates || '') + (d.element ? ' \u00B7 ' + d.element : '') + (d.planet ? ' \u00B7 ' + d.planet : ''));
+        text('nt-horo-date', (d.date || 'Today') + ' \u00B7 Personalized Scorpio Forecast');
+        text('nt-horo-sym', d.symbol || '\u264F');
+        text('nt-horo-src', d.source === 'live' ? 'LIVE DAILY' : 'DAILY GUIDE');
+        text('nt-horo-name', d.name || 'Scorpio');
+        text('nt-horo-meta', (d.dates || 'Oct 23 - Nov 21') + (d.element ? ' \u00B7 ' + d.element : ' \u00B7 Water') + (d.planet ? ' \u00B7 ' + d.planet : ' \u00B7 Pluto'));
         text('nt-horo-text', d.horoscope || '');
         text('nt-horo-num', d.luckyNumber !== undefined ? String(d.luckyNumber) : '--');
         text('nt-horo-color', d.luckyColor || '--');
@@ -1669,10 +1669,9 @@
         el('nt-horo-wb').style.width = wl + '%';
     }
     function ntLoadHoroscope(sign, force, savePref) {
-        if (sign) { ntHoroSign = sign; saveStore('pbl-nt-horo-sign', sign); }
+        ntHoroSign = 'scorpio'; saveStore('pbl-nt-horo-sign', 'scorpio');
         renderNtHoroscope();
-        if (savePref && sign) { request('/api/horoscope', { sign: sign }, function (st, res) { if (st === 200 && res && res.available) { ntHoroData = res; renderNtHoroscope(); } }); }
-        else { request('/api/horoscope?sign=' + encodeURIComponent(ntHoroSign) + (force ? '&refresh=1' : ''), null, function (st, res) { if (st === 200 && res && res.available) { ntHoroData = res; renderNtHoroscope(); } }); }
+        request('/api/horoscope?sign=scorpio' + (force ? '&refresh=1' : ''), null, function (st, res) { if (st === 200 && res && res.available) { ntHoroData = res; renderNtHoroscope(); } });
     }
     el('nt-horo-refresh').onclick = function () { ntLoadHoroscope('', true, false); };
     el('nt-horo-menu').onclick = function () { wakeNtControls(); wakeToolbar(); };

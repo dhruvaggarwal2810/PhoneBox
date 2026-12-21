@@ -49,9 +49,9 @@ The native Android client renders clocks, wallpapers, lyrics, desk pets, widgets
 - **Apple Music Split UI:** Blurred/tinted adaptive background sampled from artwork, rounded art card, custom capsule seek bar, real-time equalizer bars, Shuffle/Repeat/Prev/Play-Pause/Next & Volume `− / Mute / +`.
 - **Interactive Lyrics:** Cached locally per track (`lyrics_cache`), auto-scrolls with stale-response protection, supports **word-by-word highlight** (`words` timing), tap-any-line to seek, `Aa` font scaling (`S / M / L`), `Plain / Sync` toggle, manual timing offset (`±0.25s`), manual reload, and full-screen expanded lyrics.
 
-### 4b. Daily Horoscope Window (`HoroscopePanel`)
-- **All 12 Zodiac Signs (`♈`–`♓`):** Interactive top sign selector, daily date header, reading card, Lucky Number / Lucky Color / Mood tiles, and **Love / Career / Energy** progress bars.
-- **Live + Offline Daily Engine:** Fetches and caches daily horoscopes on the companion (`GET/POST /api/horoscope`, cached once per day per sign) with a seeded offline generator on both Windows and Android so readings remain available offline.
+### 4b. Personalized Horoscope Window (`HoroscopePanel`)
+- **Personalized for 28 Oct (Scorpio ♏):** Displays an animated Scorpius constellation sky (with pulsing Antares star), daily reading card, Lucky Number / Color / Mood tiles, and **Love / Career / Energy** alignment meters without cluttering the screen with other signs.
+- **Live + Offline Daily Engine:** Fetches and caches daily Scorpio horoscopes on the companion (`GET/POST /api/horoscope`, cached once per day) with a seeded offline generator on both Windows and Android so readings remain available offline.
 
 ### 4c. Gesture Navigation & Smooth Screen Transitions
 - **Left/Right Swipe Across Windows:** Swipe left or right anywhere outside horizontal sliders/pickers to switch cleanly across windows with hardware-accelerated slide + fade transitions (`ViewPropertyAnimator` on Android, CSS slide keyframes in browser fallback, disabled automatically in `Eco` performance mode).

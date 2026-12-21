@@ -260,23 +260,16 @@ test('12h clocks, Unsplash wallpapers, zero overflow on 1024x600 & 1024x500, and
   await expect(page.locator('#nt-nc-arc-time')).toHaveText(/\d{1,2}:\d{2}/);
 });
 
-test('YouTube lyrics stay at 0.00s offset, Horoscope screen switches signs, and horizontal swipe changes windows', async ({ page }) => {
+test('YouTube lyrics stay at 0.00s offset, Personalized Scorpio (28 Oct) Horoscope shows only Scorpio, and swipe changes windows', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('pbl-key', 'a'.repeat(64)));
   await page.route('**/api/view', route => route.fulfill({ json: { ok: true } }));
   await page.route('**/api/horoscope*', route => {
-    const req = route.request();
-    const isLeo = req.url().indexOf('sign=leo') !== -1 || (req.postData() || '').indexOf('leo') !== -1;
     route.fulfill({
-      json: isLeo ? {
-        available: true, sign: 'leo', name: 'Leo', symbol: '\u264C',
-        dates: 'Jul 23 - Aug 22', element: 'Fire', planet: 'Sun',
-        date: 'Monday, Dec 21', horoscope: 'Warm solar clarity puts you ahead on creative priorities today.',
-        luckyNumber: 19, luckyColor: 'Gold', mood: 'Radiant', love: 91, career: 88, wellness: 86, source: 'live'
-      } : {
-        available: true, sign: 'aries', name: 'Aries', symbol: '\u2648',
-        dates: 'Mar 21 - Apr 19', element: 'Fire', planet: 'Mars',
-        date: 'Monday, Dec 21', horoscope: 'A focused start brings steady progress through the afternoon.',
-        luckyNumber: 7, luckyColor: 'Warm Amber', mood: 'Focused', love: 84, career: 89, wellness: 82, source: 'live'
+      json: {
+        available: true, sign: 'scorpio', name: 'Scorpio', symbol: '\u264F',
+        dates: 'Oct 23 - Nov 21', element: 'Water', planet: 'Pluto', birthdate: '28 Oct',
+        date: 'Monday, Dec 21', horoscope: 'Deep intuitive focus and decisive momentum bring clarity to your plans today.',
+        luckyNumber: 28, luckyColor: 'Emerald', mood: 'Focused', love: 91, career: 94, wellness: 89, source: 'live'
       }
     });
   });
@@ -285,10 +278,10 @@ test('YouTube lyrics stay at 0.00s offset, Horoscope screen switches signs, and 
       host: 'PC', at: Date.now(), cpu: 10, memory: { percent: 35 }, disk: { free: 1e11 },
       weather: { available: true, temp: 22, condition: 'Clear', city: 'Delhi', sunset: '17:30' },
       horoscope: {
-        available: true, sign: 'aries', name: 'Aries', symbol: '\u2648',
-        dates: 'Mar 21 - Apr 19', element: 'Fire', planet: 'Mars',
-        date: 'Monday, Dec 21', horoscope: 'A focused start brings steady progress through the afternoon.',
-        luckyNumber: 7, luckyColor: 'Warm Amber', mood: 'Focused', love: 84, career: 89, wellness: 82, source: 'live'
+        available: true, sign: 'scorpio', name: 'Scorpio', symbol: '\u264F',
+        dates: 'Oct 23 - Nov 21', element: 'Water', planet: 'Pluto', birthdate: '28 Oct',
+        date: 'Monday, Dec 21', horoscope: 'Deep intuitive focus and decisive momentum bring clarity to your plans today.',
+        luckyNumber: 28, luckyColor: 'Emerald', mood: 'Focused', love: 91, career: 94, wellness: 89, source: 'live'
       },
       media: {
         available: true, title: 'Starboy', artist: 'The Weeknd', album: '',
@@ -316,13 +309,14 @@ test('YouTube lyrics stay at 0.00s offset, Horoscope screen switches signs, and 
   await expect(page.locator('#nt-music')).toHaveClass(/active/);
   await expect(page.locator('#nt-lyr-offset')).toHaveText('YT +0.00s');
   await expect(page.locator('.nt-lyr-line.active')).toContainText('Right on time YouTube line');
-  // Swipe left from Music -> Horoscope
+  // Swipe left from Music -> Personalized Scorpio Horoscope (no other sign selector)
   await page.mouse.move(780, 300); await page.mouse.down(); await page.mouse.move(280, 305); await page.mouse.up();
   await expect(page.locator('#nt-horoscope')).toHaveClass(/active/);
-  await expect(page.locator('#nt-horo-name')).toHaveText('Aries');
-  await page.locator('#nt-horo-signs [data-hz="leo"]').click();
-  await expect(page.locator('#nt-horo-name')).toHaveText('Leo');
-  await expect(page.locator('#nt-horo-mood')).toHaveText('Radiant');
+  await expect(page.locator('#nt-horo-name')).toHaveText('Scorpio');
+  await expect(page.locator('#nt-horoscope')).toContainText('28 OCT');
+  await expect(page.locator('#nt-horo-signs')).toHaveCount(0);
+  await expect(page.locator('#nt-horo-bg')).toBeVisible();
+  await expect(page.locator('#nt-horo-mood')).toHaveText('Focused');
   // Swipe right from Horoscope -> Music
   await page.mouse.move(220, 300); await page.mouse.down(); await page.mouse.move(760, 305); await page.mouse.up();
   await expect(page.locator('#nt-music')).toHaveClass(/active/);
