@@ -259,7 +259,12 @@ class NativeArchitectureTests(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(2)
-        self.tmp.cleanup()
+        try:
+            self.tmp.cleanup()
+        except OSError:
+            import shutil
+            time.sleep(0.2)
+            shutil.rmtree(self.tmp.name, ignore_errors=True)
 
     def test_udp_discovery_and_tcp_ndjson_delta_and_migration(self):
         # 1. UDP Discovery
@@ -530,6 +535,35 @@ class HoroscopeAndYouTubeTests(unittest.TestCase):
             conn.close()
         finally:
             self.server.media = orig_media
+
+    def test_apk_head_get_range_and_version(self):
+        apk_file = Path(__file__).resolve().parents[2] / "phonebox-android" / "dist" / "PhoneBox.apk"
+        self.assertTrue(apk_file.is_file(), "PhoneBox.apk missing")
+        size = apk_file.stat().st_size
+
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=4)
+        for path in ("/download/PhoneBox.apk", "/apk", "/download"):
+            conn.request("HEAD", path)
+            r_head = conn.getresponse()
+            r_head.read()
+            self.assertEqual(r_head.status, 200)
+            self.assertEqual(dict(r_head.getheaders()).get("Content-Length"), str(size))
+            self.assertEqual(dict(r_head.getheaders()).get("Content-Type"), "application/vnd.android.package-archive")
+
+        conn.request("GET", "/download/PhoneBox.apk", headers={"Range": "bytes=0-63"})
+        r_rng = conn.getresponse()
+        part = r_rng.read()
+        self.assertEqual(r_rng.status, 206)
+        self.assertEqual(len(part), 64)
+        self.assertTrue(part.startswith(b"PK"))
+
+        conn.request("GET", "/api/app/version")
+        r_ver = conn.getresponse()
+        ver = json.loads(r_ver.read().decode("utf-8"))
+        self.assertEqual(r_ver.status, 200)
+        self.assertEqual(ver["versionCode"], 28)
+        self.assertEqual(ver["apkSize"], size)
+        conn.close()
 
 
 if __name__ == "__main__":

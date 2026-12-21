@@ -829,6 +829,8 @@
         el('nt-modal').style.display = 'none';
         ntLastLyric = -2;
         if (ntLastPaneCls.indexOf('nt-quiet') === -1) { wakeNtControls(); }
+        if (name === 'world') { renderNtWorld(new Date()); }
+        if (name === 'cal') { buildNtCal(new Date()); }
         if (name === 'photos') { ntLastPhotoFitKey = ''; fitNtPhotos(); }
         if (name === 'music' && ntMedia.available && ntLyricsKey !== (ntMedia.title || '') + '|' + (ntMedia.artist || '')) { ntLoadLyrics((ntMedia.title || '') + '|' + (ntMedia.artist || '')); }
         if (name === 'horoscope') { renderNtHoroscope(); ntLoadHoroscope('', false, false); }
@@ -1231,6 +1233,7 @@
             var daysLong = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
             var dateFull = daysShort[d.getDay()] + ', ' + mons[d.getMonth()] + ' ' + d.getDate();
             text('nt-min-sub', dateFull); text('nt-kin-sub', (is24Hour() ? '24H' : apStr) + ' \u00B7 ' + dateFull);
+            text('nt-h-date', dateFull.toUpperCase());
             text('nt-mat-sub', dateFull + ' \u00B7 \u00A9 2026 Dhruv Aggarwal');
             text('nt-nf-date', (is24Hour() ? '24H' : apStr) + ' \u00B7 ' + dateFull); text('nt-ng-date', dateFull);
             text('nt-nc-arc-top', dateFull.toUpperCase());
@@ -1355,6 +1358,8 @@
                     }
                     el('nt-art-placeholder').style.display = artUrl ? 'none' : 'block';
                     el('nt-h-play').disabled = el('nt-m-play').disabled = el('nt-mf-play').disabled = !ntMedia.available || ntMedia.canToggle === false;
+                    if (el('nt-h-prev')) { el('nt-h-prev').disabled = !ntMedia.available || ntMedia.canPrevious === false; }
+                    if (el('nt-h-next')) { el('nt-h-next').disabled = !ntMedia.available || ntMedia.canNext === false; }
                     el('nt-m-prev').disabled = !ntMedia.available || ntMedia.canPrevious === false;
                     el('nt-m-next').disabled = !ntMedia.available || ntMedia.canNext === false;
                     var tKey = (ntMedia.title || '') + '|' + (ntMedia.artist || '');
@@ -1469,19 +1474,22 @@
         return { kb: (bytes / 1024).toFixed(1), lyrCount: lyrCount };
     }
 
+    function capWord(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : 'Graphite'; }
+
     function renderNtSettings() {
         var thList = ['', 'midnight', 'orange', 'cream', 'sage', 'ocean', 'silver', 'blush', 'champagne', 'arctic', 'slate', 'glass'];
         var layouts = ['desk', 'modular', 'minimal', 'photo'];
         var store = measureStorageKb();
         var html = '<div class="nt-scard"><h3>Theme</h3>';
-        for (var i = 0; i < thList.length; i++) { html += '<button class="nt-sbtn ' + (ntTheme === thList[i] ? 'sel' : '') + '" data-st="' + thList[i] + '">' + (thList[i] || 'Graphite') + '</button>'; }
+        for (var i = 0; i < thList.length; i++) { html += '<button class="nt-sbtn ' + (ntTheme === thList[i] ? 'sel' : '') + '" data-st="' + thList[i] + '">' + capWord(thList[i]) + '</button>'; }
         html += '</div><div class="nt-scard"><h3>Home Layout</h3>';
-        for (var j = 0; j < layouts.length; j++) { html += '<button class="nt-sbtn ' + (ntLayout === layouts[j] ? 'sel' : '') + '" data-sl="' + layouts[j] + '">' + layouts[j] + '</button>'; }
+        for (var j = 0; j < layouts.length; j++) { html += '<button class="nt-sbtn ' + (ntLayout === layouts[j] ? 'sel' : '') + '" data-sl="' + layouts[j] + '">' + capWord(layouts[j]) + '</button>'; }
         html += '</div><div class="nt-scard"><h3>Display, Text &amp; Visualizer</h3>' +
             '<button class="nt-sbtn" id="st-large">Large Text: ' + (readStore('pbl-nt-large', '') === 'yes' ? 'On' : 'Off') + '</button>' +
             '<button class="nt-sbtn" id="st-viz">Ambient Visualizer: ' + (ntVizOn ? 'On' : 'Off') + '</button>' +
             '<button class="nt-sbtn" id="st-mode">Switch to Desktop Mode</button></div>' +
-            '<div class="nt-scard"><h3>Tablet Browser Storage &amp; Cache</h3><p style="margin:0 0 8px;font-size:13px">Used in localStorage: <b>' + store.kb + ' KB</b> (' + store.lyrCount + ' cached lyric tracks). Personal notes, timers &amp; pairing stay safe.</p>' +
+            '<div class="nt-scard"><h3>Tablet Browser Storage, APK &amp; Links</h3><p style="margin:0 0 8px;font-size:13px">Used in localStorage: <b>' + store.kb + ' KB</b> (' + store.lyrCount + ' cached lyric tracks). Personal notes, timers &amp; pairing stay safe.</p>' +
+            '<a class="nt-sbtn" id="nt-dl-apk" href="/download/PhoneBox.apk" download="PhoneBox.apk" style="display:inline-block;line-height:40px;padding:0 14px;border-radius:16px;text-decoration:none;background:#ff9f0a;color:#0b0e14;font-weight:bold;vertical-align:middle;margin:4px 6px 4px 0">Download Android APK (v2.7.0)</a>' +
             '<button class="nt-sbtn" id="st-clearcache">Clear temporary lyrics cache</button> ' +
             '<button class="nt-sbtn" id="nt-open-gh" style="background:#0d1117;border:1px solid rgba(255,255,255,.22)">GitHub: @dhruvaggarwal2810</button></div>';
         el('nt-settings-body').innerHTML = html;
@@ -1733,6 +1741,8 @@
     for (var mi = 0; mi < mBtns.length; mi++) { if (mBtns[mi].getAttribute('data-nt-sc')) { mBtns[mi].onclick = function () { ntControl({ kind: 'shortcut', id: this.getAttribute('data-nt-sc') }); }; } }
 
     el('nt-h-play').onclick = el('nt-m-play').onclick = el('nt-mf-play').onclick = function () { ntControl({ kind: 'media', action: 'toggle' }); };
+    if (el('nt-h-prev')) { el('nt-h-prev').onclick = function () { ntControl({ kind: 'media', action: 'previous' }); }; }
+    if (el('nt-h-next')) { el('nt-h-next').onclick = function () { ntControl({ kind: 'media', action: 'next' }); }; }
     el('nt-m-prev').onclick = function () { ntControl({ kind: 'media', action: 'previous' }); };
     el('nt-m-next').onclick = function () { ntControl({ kind: 'media', action: 'next' }); };
     el('nt-h-vdown').onclick = function () { ntControl({ kind: 'volume', action: 'down' }); };

@@ -3061,15 +3061,30 @@ public final class DashboardViews {
             pCard.addView(wrapScrollRow(ui.ctx, thRow));
             col.addView(pCard, cardGap);
 
-            // 3. Migration, Cache & Browser Web UI Fallback
+            // 3. Migration, Cache & App Update
             LinearLayout mCard = ui.makeCard(pal[1] == pal[0] ? Color.parseColor("#1C2028") : pal[1], pal[5]);
-            mCard.addView(ui.makeLabel("Migration, Cache & Fallback", 15, pal[2], true));
+            mCard.addView(ui.makeLabel("Migration, Cache & App Update", 15, pal[2], true));
             LinearLayout mRow = new LinearLayout(ui.ctx);
             mRow.setPadding(0, ui.dp(8), 0, 0);
+            Button apkBtn = ui.makePillBtn("Download Latest APK", Color.parseColor("#FF9F0A"), Color.parseColor("#0B0E14"));
             Button migBtn = ui.makePillBtn("Import Data from PC", Color.parseColor("#0A84FF"), Color.WHITE);
             Button syncPhotosBtn = ui.makePillBtn("Store All Photos Locally", Color.parseColor("#34C759"), Color.parseColor("#052210"));
             Button clrBtn = ui.makePillBtn("Clear Temp Cache", pal[0], pal[2]);
             Button webBtn = ui.makePillBtn("Open Browser Fallback UI", pal[0], pal[2]);
+            apkBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    String host = ui.sync.getEffectiveHost();
+                    if (host == null || host.length() == 0) {
+                        Toast.makeText(ui.ctx, "Connect desktop first to download APK", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    try {
+                        ui.ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("http://" + host + ":" + ui.sync.getHttpPort() + "/download/PhoneBox.apk")));
+                    } catch (Exception ignored) {
+                        Toast.makeText(ui.ctx, "Open http://" + host + ":" + ui.sync.getHttpPort() + "/download/PhoneBox.apk in browser", Toast.LENGTH_LONG).show();
+                    }
+                }
+            });
             migBtn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     ui.sync.migrateFromCompanion(new SyncEngine.DataCallback<Boolean>() {
@@ -3099,11 +3114,12 @@ public final class DashboardViews {
             });
             webBtn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    String host = ui.sync.getServerIp();
+                    String host = ui.sync.getEffectiveHost();
                     if (host == null || host.length() == 0) { Toast.makeText(ui.ctx, "Pair over Wi-Fi first", Toast.LENGTH_SHORT).show(); return; }
                     ui.ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("http://" + host + ":" + ui.sync.getHttpPort() + "/")));
                 }
             });
+            mRow.addView(apkBtn, sp);
             mRow.addView(migBtn, sp);
             mRow.addView(syncPhotosBtn, sp);
             mRow.addView(clrBtn, sp);

@@ -49,6 +49,7 @@ test('tablet defaults to lightweight Tablet Mode, hides navigation until slide-u
   await expect(page.locator('#status')).toHaveText('TABLET MODE', { timeout: 10000 });
   await page.locator('[data-nt-face="world"]').click();
   await expect(page.locator('#nt-world')).toHaveClass(/active/);
+  await expect(page.locator('#nt-world-grid td')).toHaveCount(4);
   await page.locator('#nt-open-cc').click();
   await expect(page.locator('#nt-modal')).toBeVisible();
   await page.locator('#cc-desk').click();
@@ -332,4 +333,5 @@ test('YouTube lyrics stay at 0.00s offset, Personalized Scorpio (28 Oct) Horosco
   await slideUp(page);
   await page.locator('#nt-nav [data-nt="settings"]').click();
   await expect(page.locator('#nt-open-gh')).toBeVisible();
+  await expect(page.locator('#nt-dl-apk')).toBeVisible();
 });

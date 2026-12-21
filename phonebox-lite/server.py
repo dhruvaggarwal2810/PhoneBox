@@ -36,7 +36,17 @@ def local_addresses():
         addresses.extend(socket.gethostbyname_ex(socket.gethostname())[2])
     except OSError:
         pass
-    return list(dict.fromkeys(a for a in addresses if not a.startswith("127.")))
+    uniq = list(dict.fromkeys(a for a in addresses if a and not a.startswith("127.") and not a.startswith("169.254.")))
+    def _is_virtual_subnet(ip):
+        if not ip.startswith("172."):
+            return False
+        try:
+            second = int(ip.split(".")[1])
+            return 16 <= second <= 31
+        except (ValueError, IndexError):
+            return False
+    lan_real = [a for a in uniq if not _is_virtual_subnet(a)]
+    return lan_real if lan_real else uniq
 
 
 class MemoryStatus(ctypes.Structure):
@@ -1124,7 +1134,8 @@ class Handler(BaseHTTPRequestHandler):
         for name, value in (headers or {}).items():
             self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(body)
+        if not getattr(self, "_head_only", False) and body:
+            self.wfile.write(body)
 
     def reply_cached(self, data, content_type, etag, cache="public, max-age=86400"):
         tag = '"' + etag + '"'
@@ -1132,9 +1143,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(304)
             self.send_header("ETag", tag)
             self.send_header("Cache-Control", cache)
-        if cache == "no-store":
-            self.send_header("Pragma", "no-cache")
-            self.send_header("Expires", "0")
+            if cache == "no-store":
+                self.send_header("Pragma", "no-cache")
+                self.send_header("Expires", "0")
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
@@ -1174,7 +1185,18 @@ class Handler(BaseHTTPRequestHandler):
     def cookie_header(self):
         return {"Set-Cookie": "pbl-screen=" + self.server.token + "; Path=/; HttpOnly; SameSite=Strict"}
 
+    def do_HEAD(self):
+        self._head_only = True
+        try:
+            self._serve_get()
+        finally:
+            self._head_only = False
+
     def do_GET(self):
+        self._head_only = False
+        self._serve_get()
+
+    def _serve_get(self):
         if not self.valid_request():
             return
         path = urlsplit(self.path).path
@@ -1438,19 +1460,52 @@ class Handler(BaseHTTPRequestHandler):
                     force_refresh = True
             self.reply(200, self.server.get_horoscope(sign_param, force=force_refresh))
             return
-        if path == "/download/PhoneBox.apk":
+        apk_routes = ("/download/phonebox.apk", "/download", "/download/", "/apk", "/apk/", "/phonebox.apk")
+        if path == "/api/app/version":
+            apk_path = ROOT.parent / "phonebox-android" / "dist" / "PhoneBox.apk"
+            size = apk_path.stat().st_size if apk_path.is_file() else 0
+            self.reply(200, {"version": "2.7.0", "versionCode": 28, "available": apk_path.is_file(), "apkSize": size, "apkUrl": "/download/PhoneBox.apk"})
+            return
+        if path.lower() in apk_routes:
             apk_path = ROOT.parent / "phonebox-android" / "dist" / "PhoneBox.apk"
             if not apk_path.is_file():
                 self.reply(404, {"error": "PhoneBox.apk has not been built yet."})
                 return
             data = apk_path.read_bytes()
-            self.send_response(200)
+            total = len(data)
+            rng = self.headers.get("Range", "")
+            start, end, status = 0, total - 1, 200
+            if rng.startswith("bytes="):
+                try:
+                    spec = rng[6:].split(",")[0].strip()
+                    p0, p1 = spec.split("-", 1)
+                    if p0 == "" and p1:
+                        cnt = int(p1)
+                        start = max(0, total - cnt)
+                    elif p0:
+                        start = int(p0)
+                        end = int(p1) if p1 else total - 1
+                    if 0 <= start <= end < total:
+                        status = 206
+                    else:
+                        self.send_response(416)
+                        self.send_header("Content-Range", "bytes */%d" % total)
+                        self.end_headers()
+                        return
+                except ValueError:
+                    start, end, status = 0, total - 1, 200
+            chunk = data[start:end + 1] if status == 206 else data
+            self.send_response(status)
             self.send_header("Content-Type", "application/vnd.android.package-archive")
             self.send_header("Content-Disposition", 'attachment; filename="PhoneBox.apk"')
-            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Accept-Ranges", "bytes")
+            if status == 206:
+                self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, total))
+            self.send_header("Content-Length", str(len(chunk)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(data)
+            if not getattr(self, "_head_only", False) and chunk:
+                self.wfile.write(chunk)
             return
         files = {"/": ("viewer.html", "text/html; charset=utf-8"),
                  "/viewer.js": ("viewer.js", "text/javascript; charset=utf-8"),

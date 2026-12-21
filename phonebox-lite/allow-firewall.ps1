@@ -22,7 +22,7 @@ foreach ($r in $rules) {
         -Action Allow `
         -Protocol $r.Proto `
         -LocalPort $r.Port `
-        -Profile Private,Domain `
+        -Profile Private,Domain,Public `
         -Enabled True | Out-Null
     Write-Host "Allowed $($r.Proto) port $($r.Port) ($($r.Name))"
 }
