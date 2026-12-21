@@ -755,9 +755,14 @@
                 [0.34, 0.38], [0.46, 0.44], [0.58, 0.56],
                 [0.65, 0.70], [0.74, 0.77], [0.83, 0.73], [0.86, 0.62]
             ];
-            ctx.fillStyle = '#ff7658'; ctx.globalAlpha = 0.14;
-            ctx.beginPath(); ctx.arc(pw * 0.72, ph * 0.28, Math.min(pw, ph) * 0.32, 0, Math.PI * 2, false); ctx.fill();
-            ctx.strokeStyle = '#ffd584'; ctx.lineWidth = 1.4; ctx.globalAlpha = 0.2;
+            var hr = Math.min(pw, ph) * 0.42;
+            var hg = ctx.createRadialGradient(pw * 0.72, ph * 0.32, 0, pw * 0.72, ph * 0.32, hr);
+            hg.addColorStop(0, 'rgba(255, 118, 88, 0.16)');
+            hg.addColorStop(0.55, 'rgba(138, 92, 246, 0.08)');
+            hg.addColorStop(1, 'rgba(8, 11, 22, 0)');
+            ctx.fillStyle = hg; ctx.globalAlpha = 1;
+            ctx.beginPath(); ctx.arc(pw * 0.72, ph * 0.32, hr, 0, Math.PI * 2, false); ctx.fill();
+            ctx.strokeStyle = '#ffd584'; ctx.lineWidth = 1.4; ctx.globalAlpha = 0.24;
             ctx.beginPath();
             ctx.moveTo(scS[0][0] * pw, scS[0][1] * ph); ctx.lineTo(scS[3][0] * pw, scS[3][1] * ph);
             ctx.moveTo(scS[1][0] * pw, scS[1][1] * ph); ctx.lineTo(scS[3][0] * pw, scS[3][1] * ph);
@@ -1654,7 +1659,6 @@
         var d = ntHoroData;
         if (!d) { return; }
         text('nt-horo-date', (d.date || 'Today') + ' \u00B7 Personalized Scorpio Forecast');
-        text('nt-horo-sym', d.symbol || '\u264F');
         text('nt-horo-src', d.source === 'live' ? 'LIVE DAILY' : 'DAILY GUIDE');
         text('nt-horo-name', d.name || 'Scorpio');
         text('nt-horo-meta', (d.dates || 'Oct 23 - Nov 21') + (d.element ? ' \u00B7 ' + d.element : ' \u00B7 Water') + (d.planet ? ' \u00B7 ' + d.planet : ' \u00B7 Pluto'));

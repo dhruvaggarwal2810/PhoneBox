@@ -10,6 +10,7 @@ import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -733,11 +734,13 @@ public final class DashboardViews {
             if (w <= 0 || hPx <= 0) return;
             double t = "eco".equals(sync.getPerfMode()) ? 0.65 : (System.currentTimeMillis() * 0.0014);
             if (mode == MODE_COSMIC) {
+                float glowR = Math.min(w, hPx) * 0.44f;
                 p.setStyle(Paint.Style.FILL);
-                p.setColor(Color.argb(34, 255, 118, 88));
-                c.drawCircle(w * 0.72f, hPx * 0.28f, Math.min(w, hPx) * 0.34f, p);
-                p.setColor(Color.argb(30, 168, 120, 255));
-                c.drawCircle(w * 0.18f, hPx * 0.76f, Math.min(w, hPx) * 0.28f, p);
+                p.setShader(new RadialGradient(w * 0.72f, hPx * 0.32f, glowR, Color.argb(44, 255, 118, 88), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                c.drawCircle(w * 0.72f, hPx * 0.32f, glowR, p);
+                p.setShader(new RadialGradient(w * 0.18f, hPx * 0.76f, glowR * 0.85f, Color.argb(38, 168, 120, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                c.drawCircle(w * 0.18f, hPx * 0.76f, glowR * 0.85f, p);
+                p.setShader(null);
 
                 // Scorpius constellation star map across the sky
                 float[][] scStars = {
@@ -3327,9 +3330,9 @@ public final class DashboardViews {
 
             LinearLayout chipRow = new LinearLayout(ui.ctx);
             chipRow.setOrientation(LinearLayout.HORIZONTAL);
-            luckyNumTv = addMiniStat(chipRow, "LUCKY NO.", "--", Color.parseColor("#FFD584"));
-            luckyColorTv = addMiniStat(chipRow, "COLOR", "--", Color.parseColor("#C7A4FF"));
-            moodTv = addMiniStat(chipRow, "MOOD", "--", Color.parseColor("#7CE8D0"));
+            luckyNumTv = addMiniStat(chipRow, "LUCKY NO.", "--", Color.parseColor("#FFD584"), 0.24f);
+            luckyColorTv = addMiniStat(chipRow, "COLOR", "--", Color.parseColor("#C7A4FF"), 0.43f);
+            moodTv = addMiniStat(chipRow, "MOOD", "--", Color.parseColor("#7CE8D0"), 0.33f);
             rightCol.addView(chipRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             LinearLayout metersCard = new LinearLayout(ui.ctx);
@@ -3365,19 +3368,19 @@ public final class DashboardViews {
             renderPayload(ui.sync.horoscopeData != null ? ui.sync.horoscopeData : SyncEngine.buildOfflineHoroscope("scorpio"));
         }
 
-        private TextView addMiniStat(LinearLayout parent, String label, String val, int accent) {
+        private TextView addMiniStat(LinearLayout parent, String label, String val, int accent, float weight) {
             LinearLayout box = new LinearLayout(ui.ctx);
             box.setOrientation(LinearLayout.VERTICAL);
-            box.setPadding(ui.dp(12), ui.dp(11), ui.dp(12), ui.dp(11));
+            box.setPadding(ui.dp(11), ui.dp(11), ui.dp(11), ui.dp(11));
             box.setBackground(roundRect(Color.parseColor("#18FFFFFF"), Color.parseColor("#2AFFFFFF"), ui.dp(20), ui.dp(1)));
             TextView lblTv = ui.makeLabel(label, 9.5f, Color.parseColor("#A7B4D6"), true);
-            TextView valTv = ui.makeLabel(val, 15.5f, accent, true);
+            TextView valTv = ui.makeLabel(val, 14f, accent, true);
             valTv.setSingleLine(true);
             valTv.setEllipsize(TextUtils.TruncateAt.END);
             valTv.setPadding(0, ui.dp(4), 0, 0);
             box.addView(lblTv);
             box.addView(valTv);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight);
             if (parent.getChildCount() > 0) lp.leftMargin = ui.dp(8);
             parent.addView(box, lp);
             return valTv;
