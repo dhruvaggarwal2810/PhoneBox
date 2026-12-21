@@ -13,7 +13,8 @@
     var ntFocus = { dur: 1500, left: 1500, end: 0, updated: 0 }, wakeAudio = null, awakeOn = false;
     var ntNoteDirty = false, ntNoteTimer, ntNoteSending = false, ntDraft = '', ntFocusDirty = false, ntFocusSending = false;
     var ntConnected = false, ntPollGeneration = 0, ntLastSlide = 0, ntPhoto = '', ntLastLyric = -2;
-    var ntPlain = '', ntFollow = true, ntOffset = 2.75, ntLyricsRetry = 0, ntLyricsRequest = 0, ntFullLyrics = false;
+    var ntPlain = '', ntFollow = true, ntOffset = 0, ntLyricsRetry = 0, ntLyricsRequest = 0, ntFullLyrics = false;
+    var ntHoroSign = readStore('pbl-nt-horo-sign', 'aries'), ntHoroData = null, ntSlideOutTimer = null;
     var ntLyricSize = readStore('pbl-nt-lsize', '27'), ntTheme = readStore('pbl-nt-theme', ''), ntLayout = readStore('pbl-nt-layout', 'desk');
     var ntDim = Number(readStore('pbl-nt-dim', '0')) || 0, ntWpUrl = readStore('pbl-nt-wp', ''), ntWpItems = [], ntWpCat = 'All';
     var ntPhotoOptions = { mode: 'auto', interval: 30, x: 50, y: 50, clock: 'top', shade: 15 };
@@ -202,7 +203,22 @@
 
     /* --- Native Tablet Mode (ES5 Local Engine) --- */
     var CLOCK_FACES = ['orange', 'green', 'hub', 'minimal', 'cal', 'liquid', 'sky', 'world', 'blush', 'modular', 'playful', 'nightface', 'nightglass', 'nightcurve'];
-    var ALL_PAGES = ['orange', 'green', 'hub', 'minimal', 'cal', 'liquid', 'sky', 'world', 'blush', 'modular', 'playful', 'nightface', 'nightglass', 'nightcurve', 'apps', 'home', 'photos', 'music', 'robot', 'focus', 'notes', 'settings'];
+    var ALL_PAGES = ['orange', 'green', 'hub', 'minimal', 'cal', 'liquid', 'sky', 'world', 'blush', 'modular', 'playful', 'nightface', 'nightglass', 'nightcurve', 'apps', 'home', 'photos', 'music', 'horoscope', 'robot', 'focus', 'notes', 'settings'];
+    var NAV_ORDER = ['home', 'clock', 'photos', 'music', 'horoscope', 'robot', 'apps', 'focus', 'notes', 'settings'];
+    var ZODIAC_LIST = [
+        { id: 'aries', name: 'Aries', sym: '\u2648', dates: 'Mar 21 - Apr 19' },
+        { id: 'taurus', name: 'Taurus', sym: '\u2649', dates: 'Apr 20 - May 20' },
+        { id: 'gemini', name: 'Gemini', sym: '\u264A', dates: 'May 21 - Jun 20' },
+        { id: 'cancer', name: 'Cancer', sym: '\u264B', dates: 'Jun 21 - Jul 22' },
+        { id: 'leo', name: 'Leo', sym: '\u264C', dates: 'Jul 23 - Aug 22' },
+        { id: 'virgo', name: 'Virgo', sym: '\u264D', dates: 'Aug 23 - Sep 22' },
+        { id: 'libra', name: 'Libra', sym: '\u264E', dates: 'Sep 23 - Oct 22' },
+        { id: 'scorpio', name: 'Scorpio', sym: '\u264F', dates: 'Oct 23 - Nov 21' },
+        { id: 'sagittarius', name: 'Sagittarius', sym: '\u2650', dates: 'Nov 22 - Dec 21' },
+        { id: 'capricorn', name: 'Capricorn', sym: '\u2651', dates: 'Dec 22 - Jan 19' },
+        { id: 'aquarius', name: 'Aquarius', sym: '\u2652', dates: 'Jan 20 - Feb 18' },
+        { id: 'pisces', name: 'Pisces', sym: '\u2653', dates: 'Feb 19 - Mar 20' }
+    ];
     function is24Hour() { return ntTimeFormat === '24'; }
 
     function isClockPage(p) { return CLOCK_FACES.indexOf(p) !== -1; }
@@ -613,16 +629,31 @@
         ntRobotTimer = window.setInterval(drawNtRobotFrame, 45);
         drawNtRobotFrame();
     }
-    function showNt(name, publish) {
+    function showNt(name, publish, slideDir) {
         if (name === 'clock') { name = ntFace; }
         if (isClockPage(name)) { ntFace = name; saveStore('pbl-nt-face', name); }
         if (ALL_PAGES.indexOf(name) === -1) { name = ntFace || 'orange'; }
+        var prevPage = ntPage;
         ntPage = name; saveStore('pbl-nt-page', name);
+        window.clearTimeout(ntSlideOutTimer);
+        var animOut = (slideDir && prevPage && prevPage !== name) ? (slideDir > 0 ? 'nt-out-left' : 'nt-out-right') : '';
+        var animIn = slideDir ? (slideDir > 0 ? ' nt-slide-left' : ' nt-slide-right') : '';
         for (var i = 0; i < ALL_PAGES.length; i++) {
-            var p = ALL_PAGES[i], cls = p === name ? 'nt-page active' : 'nt-page';
-            if (p === 'music' && ntFullLyrics && name === 'music') { cls += ' nt-m-full'; }
-            if (p === 'music' && ntMedia.status === 'Playing' && name === 'music') { cls += ' nt-m-playing'; }
+            var p = ALL_PAGES[i], cls = 'nt-page';
+            if (p === name) {
+                cls = 'nt-page active' + animIn;
+                if (p === 'music' && ntFullLyrics) { cls += ' nt-m-full'; }
+                if (p === 'music' && ntMedia.status === 'Playing') { cls += ' nt-m-playing'; }
+            } else if (animOut && p === prevPage) {
+                cls = 'nt-page ' + animOut;
+            }
             el('nt-' + p).className = cls;
+        }
+        if (animOut) {
+            ntSlideOutTimer = window.setTimeout(function () {
+                var outEl = el('nt-' + prevPage);
+                if (outEl && prevPage !== ntPage) { outEl.className = 'nt-page'; }
+            }, 260);
         }
         var btns = el('nt-nav').getElementsByTagName('button');
         var clockActive = isClockPage(name);
@@ -638,6 +669,7 @@
         if (ntLastPaneCls.indexOf('nt-quiet') === -1) { wakeNtControls(); }
         if (name === 'photos') { ntLastPhotoFitKey = ''; fitNtPhotos(); }
         if (name === 'music' && ntMedia.available && ntLyricsKey !== (ntMedia.title || '') + '|' + (ntMedia.artist || '')) { ntLoadLyrics((ntMedia.title || '') + '|' + (ntMedia.artist || '')); }
+        if (name === 'horoscope') { renderNtHoroscope(); ntLoadHoroscope('', false, false); }
         if (name === 'settings') { renderNtSettings(); }
         if (name === 'home') { ntLastHomeKey = ''; renderNtHomeLayout(); fitNtPhotos(); }
         if (name === 'robot') { startNtRobot(); } else { stopNtRobot(); }
@@ -756,9 +788,35 @@
             spans[j].className = j < sungCount ? 'nt-lyr-word sung' : 'nt-lyr-word';
         }
     }
+    function ntMediaBucket() {
+        var src = String(ntMedia.source || '').toLowerCase();
+        if (src.indexOf('apple') !== -1) { return 'applemusic'; }
+        if (src.indexOf('spotify') !== -1) { return 'spotify'; }
+        if (src.indexOf('chrome') !== -1 || src.indexOf('edge') !== -1 || src.indexOf('firefox') !== -1 || src.indexOf('brave') !== -1 || src.indexOf('opera') !== -1 || src.indexOf('arc') !== -1 || src.indexOf('youtube') !== -1) { return 'browser'; }
+        return 'other';
+    }
+    function ntSourceTag() {
+        var b = ntMediaBucket();
+        if (b === 'applemusic') { return 'AM '; }
+        if (b === 'browser') { return 'YT '; }
+        if (b === 'spotify') { return 'SP '; }
+        return '';
+    }
+    function getNtOffset() {
+        var b = ntMediaBucket(), raw = readStore('pbl-nt-off-' + b, '');
+        if (!raw && b === 'applemusic') { raw = readStore('pbl-nt-offset-v3', '2.75'); }
+        if (!raw) { return b === 'applemusic' ? 2.75 : 0; }
+        var n = Number(raw);
+        return isFinite(n) ? n : (b === 'applemusic' ? 2.75 : 0);
+    }
+    function refreshOffsetLabel() {
+        ntOffset = getNtOffset();
+        text('nt-lyr-offset', ntSourceTag() + (ntOffset >= 0 ? '+' : '') + ntOffset.toFixed(2) + 's');
+    }
     function ntSyncLyrics() {
         var box = el('nt-lyr-list'), children = box.children;
         if (ntPage !== 'music' || !ntLyrics.length || !children.length) { return; }
+        ntOffset = getNtOffset();
         var pos = ntMediaPos() + (ntMedia.status === 'Playing' ? ntOffset : 0), idx = -1;
         for (var i = 0; i < ntLyrics.length; i++) { if (ntLyrics[i].time <= pos) { idx = i; } else { break; } }
         if (idx !== ntLastLyric) {
@@ -845,7 +903,7 @@
                     if (ntMedia.available && ntMedia.canSeek) {
                         ntMedia.position = seekSec; ntMediaAt = new Date().getTime();
                         ntSyncLyrics();
-                        ntControl({ kind: 'media', action: 'seek', position: Math.max(0, Math.floor(seekSec)) });
+                        ntControl({ kind: 'media', action: 'seek', position: Math.max(0, Math.floor(seekSec - getNtOffset())) });
                     } else { ntSyncLyrics(); }
                 };
             }(item.time));
@@ -1111,8 +1169,9 @@
                     ntMedia = data.media; ntMediaAt = new Date().getTime();
                     if (prevKey === nextKey && wasPlaying && ntMedia.status === 'Playing' && typeof ntMedia.position === 'number') {
                         var drift = ntMedia.position - prevPos;
-                        if (drift > -1.35 && drift < 0.25) { ntMedia.position = prevPos; }
+                        if (drift > -0.35 && drift < 0.15) { ntMedia.position = prevPos; }
                     }
+                    refreshOffsetLabel();
                     var mSub = (ntMedia.artist || '-') + (ntMedia.album ? ' \u2014 ' + ntMedia.album : '');
                     text('nt-h-title', ntMedia.title || 'Nothing playing'); text('nt-m-title', ntMedia.title || 'Nothing playing');
                     text('nt-mod-media', ntMedia.available ? ('\u266A ' + (ntMedia.title || 'Playing')) : 'Music ready');
@@ -1131,6 +1190,11 @@
                     if (!ntMedia.available) { ntLyricsKey = ''; ntLyrics = []; ++ntLyricsRequest; text('nt-lyr-list', 'Play music on your desktop.'); }
                     else if (ntPage === 'music' && (tKey !== ntLyricsKey || (ntLyricsRetry && new Date().getTime() >= ntLyricsRetry))) { ntLyricsRetry = 0; ntLoadLyrics(tKey); }
                     if (ntPage === 'music') { ntSyncLyrics(); updateMusicLiveTimer(); }
+                }
+                if (data.horoscope && !ntHoroData) {
+                    ntHoroData = data.horoscope;
+                    if (data.horoscope.sign) { ntHoroSign = data.horoscope.sign; saveStore('pbl-nt-horo-sign', ntHoroSign); }
+                    if (ntPage === 'horoscope') { renderNtHoroscope(); }
                 }
                 ntAlbum = data.album && data.album.length ? data.album : [
                     '/wallpapers/unsplash-starry-alp.jpg', '/wallpapers/unsplash-yosemite.jpg',
@@ -1331,6 +1395,18 @@
     el('nt-m-art').onload = tintMusicFromArt;
     for (var fi = 0; fi < faceButtons.length; fi++) { faceButtons[fi].onclick = function () { showNt(this.getAttribute('data-nt-face'), true); }; }
 
+    function isHorizontalStripTarget(tgt) {
+        var cur = tgt;
+        while (cur && cur.id !== 'native-pane') {
+            if (cur.id === 'nt-m-prog' || cur.id === 'nt-modal' || cur.id === 'nt-horo-signs' || cur.id === 'nt-r-bar' || cur.id === 'nt-face-picker' || cur.id === 'nt-nav') { return true; }
+            if (cur.scrollWidth && cur.clientWidth && cur.scrollWidth > cur.clientWidth + 8 && cur.id !== 'nt-lyr-box') { return true; }
+            var tag = cur.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') { return true; }
+            cur = cur.parentNode;
+        }
+        return false;
+    }
+
     function handleNtGesture(dx, dy, sy, tgt) {
         var boxH = viewportSize().height || 600;
         var inLyrics = ntPage === 'music' && tgt && (tgt.id === 'nt-lyr-box' || (tgt.parentNode && (tgt.parentNode.id === 'nt-lyr-box' || tgt.parentNode.id === 'nt-lyr-list' || (tgt.parentNode.parentNode && tgt.parentNode.parentNode.id === 'nt-lyr-list'))));
@@ -1339,6 +1415,15 @@
         if (Math.abs(dy) > 36 && Math.abs(dy) > Math.abs(dx)) {
             if (dy < 0 && (!inLyrics || fromBottom || atBottom)) { wakeNtControls(); wakeToolbar(); }
             else if (dy > 0 && (!inLyrics || fromBottom)) { hideNtControls(); hideToolbar(); }
+            return;
+        }
+        if (Math.abs(dx) > 54 && Math.abs(dx) > Math.abs(dy) * 1.35 && !isHorizontalStripTarget(tgt)) {
+            var logical = isClockPage(ntPage) ? 'clock' : ntPage;
+            var curIdx = NAV_ORDER.indexOf(logical);
+            if (curIdx === -1) { curIdx = 1; }
+            var dir = dx < 0 ? 1 : -1;
+            var nextIdx = (curIdx + dir + NAV_ORDER.length) % NAV_ORDER.length;
+            showNt(NAV_ORDER[nextIdx], true, dir);
             return;
         }
         if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
@@ -1377,10 +1462,62 @@
     el('nt-lyr-box').addEventListener('touchstart', function () { ntFollow = false; updateLiveBtn(); }, false);
     el('nt-lyr-box').addEventListener('wheel', function () { ntFollow = false; updateLiveBtn(); }, false);
     el('nt-lyr-live').onclick = function () { ntFollow = true; updateLiveBtn(); ntLastLyric = -2; ntSyncLyrics(); };
-    function changeOffset(delta) { ntOffset = Math.max(-4, Math.min(6, ntOffset + delta)); saveStore('pbl-nt-offset-v3', String(ntOffset)); text('nt-lyr-offset', (ntOffset >= 0 ? '+' : '') + ntOffset.toFixed(2) + 's'); ntLastLyric = -2; ntSyncLyrics(); }
+    function changeOffset(delta) {
+        ntOffset = Math.max(-5, Math.min(6, getNtOffset() + delta));
+        saveStore('pbl-nt-off-' + ntMediaBucket(), String(ntOffset));
+        refreshOffsetLabel();
+        ntLastLyric = -2; ntSyncLyrics();
+    }
     el('nt-lyr-back').onclick = function () { changeOffset(-0.25); }; el('nt-lyr-forward').onclick = function () { changeOffset(0.25); };
     el('nt-lyr-size').onclick = function () { ntLyricSize = ntLyricSize === '27' ? '34' : ntLyricSize === '34' ? '22' : '27'; saveStore('pbl-nt-lsize', ntLyricSize); ntLastLyric = -2; ntRenderLyrics(); };
-    text('nt-lyr-offset', (ntOffset >= 0 ? '+' : '') + ntOffset.toFixed(2) + 's');
+    refreshOffsetLabel();
+
+    function renderNtHoroscope() {
+        var bar = el('nt-horo-signs');
+        if (bar && !bar._built) {
+            bar._built = true;
+            var html = '';
+            for (var i = 0; i < ZODIAC_LIST.length; i++) {
+                var z = ZODIAC_LIST[i];
+                html += '<button type="button" data-hz="' + z.id + '">' + z.sym + ' ' + z.name + '</button>';
+            }
+            bar.innerHTML = html;
+            var hBtns = bar.getElementsByTagName('button');
+            for (var b = 0; b < hBtns.length; b++) {
+                hBtns[b].onclick = function () { ntLoadHoroscope(this.getAttribute('data-hz'), false, true); };
+            }
+        }
+        if (bar) {
+            var btns = bar.getElementsByTagName('button');
+            for (var j = 0; j < btns.length; j++) {
+                btns[j].className = btns[j].getAttribute('data-hz') === ntHoroSign ? 'sel' : '';
+            }
+        }
+        var d = ntHoroData;
+        if (!d) { return; }
+        text('nt-horo-date', (d.date || 'Today') + ' \u00B7 Personalized Daily Guide');
+        text('nt-horo-sym', d.symbol || '\u2648');
+        text('nt-horo-src', d.source === 'live' ? 'LIVE DAILY' : 'DAILY CACHE');
+        text('nt-horo-name', d.name || 'Aries');
+        text('nt-horo-meta', (d.dates || '') + (d.element ? ' \u00B7 ' + d.element : '') + (d.planet ? ' \u00B7 ' + d.planet : ''));
+        text('nt-horo-text', d.horoscope || '');
+        text('nt-horo-num', d.luckyNumber !== undefined ? String(d.luckyNumber) : '--');
+        text('nt-horo-color', d.luckyColor || '--');
+        text('nt-horo-mood', d.mood || '--');
+        var lv = d.love || 84, cr = d.career || 86, wl = d.wellness || 83;
+        text('nt-horo-lv', lv + '%'); text('nt-horo-cr', cr + '%'); text('nt-horo-wl', wl + '%');
+        el('nt-horo-lb').style.width = lv + '%';
+        el('nt-horo-cb').style.width = cr + '%';
+        el('nt-horo-wb').style.width = wl + '%';
+    }
+    function ntLoadHoroscope(sign, force, savePref) {
+        if (sign) { ntHoroSign = sign; saveStore('pbl-nt-horo-sign', sign); }
+        renderNtHoroscope();
+        if (savePref && sign) { request('/api/horoscope', { sign: sign }, function (st, res) { if (st === 200 && res && res.available) { ntHoroData = res; renderNtHoroscope(); } }); }
+        else { request('/api/horoscope?sign=' + encodeURIComponent(ntHoroSign) + (force ? '&refresh=1' : ''), null, function (st, res) { if (st === 200 && res && res.available) { ntHoroData = res; renderNtHoroscope(); } }); }
+    }
+    el('nt-horo-refresh').onclick = function () { ntLoadHoroscope('', true, false); };
+    el('nt-horo-menu').onclick = function () { wakeNtControls(); wakeToolbar(); };
     el('nt-m-fulllyr').onclick = el('nt-m-expand').onclick = function () { setMusicFull(!ntFullLyrics); ntLastLyric = -2; ntSyncLyrics(); };
     el('nt-m-menu').onclick = function () { if (ntFullLyrics) { setMusicFull(false); } wakeNtControls(); wakeToolbar(); };
     el('nt-lyr-nav').onclick = function () { wakeNtControls(); wakeToolbar(); };

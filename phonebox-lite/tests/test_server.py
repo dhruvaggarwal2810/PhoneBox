@@ -403,6 +403,7 @@ class NativeStatsTests(unittest.TestCase):
             data = json.loads(line)
             self.assertIn("available", data)
             self.assertIn("status", data)
+            self.assertIn("source", data)
             self.assertIn("volume", data)
         finally:
             try:
@@ -419,6 +420,60 @@ class NativeStatsTests(unittest.TestCase):
         m.active_until = 0.0
         self.assertEqual(m.peek_passive()["status"], "Stopped")
         self.assertEqual(m.active_until, 0.0)
+
+
+class HoroscopeAndYouTubeTests(unittest.TestCase):
+    def setUp(self):
+        self.server = DashboardServer(("127.0.0.1", 0), "a" * 64)
+        self.port = self.server.server_port
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(2)
+
+    def test_youtube_topic_cleaning_and_daily_horoscope_api(self):
+        self.assertEqual(clean_track_query("Shubh - Still Rollin (Full Audio)", "Shubh - Topic"), ("Still Rollin", "Shubh"))
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=4)
+        headers = {"Content-Type": "application/json", "X-PhoneBox-Key": "a" * 64}
+        with tempfile.TemporaryDirectory() as folder:
+            self.server.photo_dir = Path(folder)
+            self.server.settings_file = Path(folder) / "settings.json"
+            self.server.horoscope_file = Path(folder) / "horoscope_cache.json"
+
+            conn.request("POST", "/api/view", '{"view":"horoscope"}', headers)
+            r_view = conn.getresponse()
+            r_view.read()
+            self.assertEqual(r_view.status, 200)
+            self.assertEqual(self.server.display_view, "horoscope")
+
+            conn.request("POST", "/api/horoscope", '{"sign":"invalid_sign"}', headers)
+            r_bad = conn.getresponse()
+            r_bad.read()
+            self.assertEqual(r_bad.status, 400)
+
+            conn.request("POST", "/api/horoscope", '{"sign":"leo"}', headers)
+            r_post = conn.getresponse()
+            post_data = json.loads(r_post.read().decode("utf-8"))
+            self.assertEqual(r_post.status, 200)
+            self.assertTrue(post_data["available"])
+            self.assertEqual(post_data["sign"], "leo")
+            self.assertGreater(len(post_data["horoscope"]), 20)
+
+            conn.request("GET", "/api/horoscope?sign=scorpio", headers=headers)
+            r_get = conn.getresponse()
+            get_data = json.loads(r_get.read().decode("utf-8"))
+            self.assertEqual(r_get.status, 200)
+            self.assertEqual(get_data["sign"], "scorpio")
+            self.assertEqual(self.server.peek_horoscope()["sign"], "leo")
+
+            bridge_fetch = self.server.native_bridge._exec_fetch("/api/horoscope?sign=virgo") if self.server.native_bridge else None
+            if bridge_fetch is not None:
+                self.assertTrue(bridge_fetch["ok"])
+                self.assertEqual(bridge_fetch["json"]["sign"], "virgo")
+        conn.close()
 
 
 if __name__ == "__main__":

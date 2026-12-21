@@ -1,5 +1,7 @@
 package com.phonebox.lite;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
@@ -17,11 +19,13 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -32,7 +36,8 @@ import java.util.List;
  * Fullscreen ambient desk companion for HP 7 Plus (Android 4.2.2 API 17).
  * Mirrors the PhoneBox Lite / Apple HomeView UI:
  * - Hides floating navigation by default on ambient screens (slide up or tap to reveal)
- * - Exact 9 destinations: Home, Clock, Photos, Music, Robot, Apps, Focus, Notes, Settings
+ * - Swipe left or right anywhere on screen for smooth slide transitions across windows
+ * - 10 destinations: Home, Clock, Photos, Music, Horoscope, Robot, Apps, Focus, Notes, Settings
  */
 public final class MainActivity extends Activity implements SyncEngine.Listener, DashboardViews.NavCallback {
 
@@ -56,14 +61,15 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
     private DashboardViews.HomePanel homePanel;
     private DashboardViews.PhotosPanel photosPanel;
     private DashboardViews.MusicPanel musicPanel;
+    private DashboardViews.HoroscopePanel horoscopePanel;
     private DashboardViews.AppsPanel appsPanel;
     private DashboardViews.FocusPanel focusPanel;
     private DashboardViews.NotesPanel notesPanel;
     private DashboardViews.SettingsPanel settingsPanel;
 
     private final List<Button> navBtns = new ArrayList<Button>();
-    private final String[] TAB_IDS = {"home", "clock", "photos", "music", "robot", "apps", "focus", "notes", "settings"};
-    private final String[] TAB_LABELS = {"Home", "Clock", "Photos", "Music", "Robot", "Apps", "Focus", "Notes", "Settings"};
+    private final String[] TAB_IDS = {"home", "clock", "photos", "music", "horoscope", "robot", "apps", "focus", "notes", "settings"};
+    private final String[] TAB_LABELS = {"Home", "Clock", "Photos", "Music", "Horoscope", "Robot", "Apps", "Focus", "Notes", "Settings"};
 
     private String currentTab = "clock";
     private int dimLevel = 0; // 0 = off, 1 = 35%, 2 = 68%
@@ -72,6 +78,9 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private float touchStartY = 0f;
     private float touchStartX = 0f;
+    private float touchStartRawX = 0f;
+    private float touchStartRawY = 0f;
+    private boolean touchStartedInHoriz = false;
 
     private final Runnable autoHideDock = new Runnable() {
         @Override public void run() {
@@ -244,20 +253,56 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
         }
     }
 
+    private boolean isInsideHorizontalControl(View v, float rawX, float rawY) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return false;
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        if (rawX < loc[0] || rawX > loc[0] + v.getWidth() || rawY < loc[1] || rawY > loc[1] + v.getHeight()) {
+            return false;
+        }
+        if (v instanceof HorizontalScrollView || v instanceof SeekBar || v.getClass().getSimpleName().contains("Seek")) {
+            return true;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = vg.getChildCount() - 1; i >= 0; i--) {
+                if (isInsideHorizontalControl(vg.getChildAt(i), rawX, rawY)) return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
         if (ev.getAction() == MotionEvent.ACTION_DOWN) {
             touchStartY = ev.getY();
             touchStartX = ev.getX();
+            touchStartRawX = ev.getRawX();
+            touchStartRawY = ev.getRawY();
+            touchStartedInHoriz = isInsideHorizontalControl(rootFrame, touchStartRawX, touchStartRawY);
         } else if (ev.getAction() == MotionEvent.ACTION_UP) {
             float dy = ev.getY() - touchStartY;
-            float dx = Math.abs(ev.getX() - touchStartX);
+            float dxSigned = ev.getX() - touchStartX;
+            float dx = Math.abs(dxSigned);
             int h = rootFrame.getHeight();
             boolean swipeUpFromBottom = dy < -ui.dp(32) && Math.abs(dy) > dx && touchStartY > h * 0.55f;
+            boolean swipeHoriz = !touchStartedInHoriz && dx > ui.dp(56) && dx > Math.abs(dy) * 1.35f;
             boolean tap = Math.abs(dy) < ui.dp(16) && dx < ui.dp(16);
 
+            if (swipeHoriz) {
+                int cur = tabIndex(currentTab);
+                int dir = dxSigned < 0 ? 1 : -1;
+                int nextIdx = (cur + dir + TAB_IDS.length) % TAB_IDS.length;
+                MotionEvent cancel = MotionEvent.obtain(ev);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+                switchTab(TAB_IDS[nextIdx], false, dir);
+                return true;
+            }
+
             if (dockScroll.getVisibility() != View.VISIBLE) {
-                if (swipeUpFromBottom || (tap && ("clock".equals(currentTab) || "photos".equals(currentTab) || "robot".equals(currentTab) || "home".equals(currentTab) || "music".equals(currentTab)))) {
+                if (swipeUpFromBottom || (tap && ("clock".equals(currentTab) || "photos".equals(currentTab) || "robot".equals(currentTab) || "home".equals(currentTab) || "music".equals(currentTab) || "horoscope".equals(currentTab)))) {
                     showAmbientControls();
                     if (swipeUpFromBottom) return true;
                 }
@@ -324,6 +369,10 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
                 created = musicPanel.root;
                 break;
             case 4:
+                horoscopePanel = new DashboardViews.HoroscopePanel(ui);
+                created = horoscopePanel.root;
+                break;
+            case 5:
                 robotView = new RobotCanvasView(this, sync);
                 FrameLayout robotWrap = new FrameLayout(this);
                 robotWrap.addView(robotView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -389,15 +438,15 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
                 });
                 created = robotWrap;
                 break;
-            case 5:
+            case 6:
                 appsPanel = new DashboardViews.AppsPanel(ui);
                 created = appsPanel.root;
                 break;
-            case 6:
+            case 7:
                 focusPanel = new DashboardViews.FocusPanel(ui);
                 created = focusPanel.root;
                 break;
-            case 7:
+            case 8:
                 notesPanel = new DashboardViews.NotesPanel(ui);
                 created = notesPanel.root;
                 break;
@@ -412,16 +461,72 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
     }
 
     private void switchTab(String tab, boolean quietStart) {
+        int prevIdx = tabIndex(currentTab);
+        int nextIdx = tabIndex(tab);
+        int dir = (!quietStart && nextIdx != prevIdx) ? (nextIdx > prevIdx ? 1 : -1) : 0;
+        switchTab(tab, quietStart, dir);
+    }
+
+    private void switchTab(String tab, boolean quietStart, int slideDir) {
+        int prevIdx = tabIndex(currentTab);
+        View outView = (prevIdx >= 0 && prevIdx < tabViews.length) ? tabViews[prevIdx] : null;
         int idx = tabIndex(tab);
         tab = TAB_IDS[idx];
+        boolean tabChanged = !tab.equals(currentTab) && outView != null && outView.getVisibility() == View.VISIBLE;
         currentTab = tab;
+        final String targetTab = tab;
         sync.getPrefs().edit().putString("active_tab", tab).apply();
         sync.setScreenAndPerf(tab, null);
 
-        ensureTabView(idx);
+        View inView = ensureTabView(idx);
+        boolean animateSlide = !quietStart && tabChanged && outView != inView && !"eco".equals(sync.getPerfMode());
+        float stageW = stageFrame.getWidth() > 0 ? stageFrame.getWidth() : 1024f;
+        int dir = slideDir != 0 ? slideDir : (idx >= prevIdx ? 1 : -1);
+
         for (int i = 0; i < tabViews.length; i++) {
-            if (tabViews[i] != null) {
-                tabViews[i].setVisibility(i == idx ? View.VISIBLE : View.GONE);
+            View v = tabViews[i];
+            if (v == null) continue;
+            v.animate().cancel();
+            if (i == idx) {
+                v.setVisibility(View.VISIBLE);
+                if (animateSlide) {
+                    v.setTranslationX(dir * stageW * 0.24f);
+                    v.setAlpha(0.15f);
+                    v.bringToFront();
+                    v.animate()
+                        .translationX(0f)
+                        .alpha(1f)
+                        .setDuration(230L)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .setListener(null)
+                        .start();
+                } else {
+                    v.setTranslationX(0f);
+                    v.setAlpha(1f);
+                }
+            } else if (animateSlide && v == outView) {
+                final View closing = v;
+                final String closingTab = TAB_IDS[i];
+                closing.setVisibility(View.VISIBLE);
+                closing.setTranslationX(0f);
+                closing.setAlpha(1f);
+                closing.animate()
+                    .translationX(-dir * stageW * 0.18f)
+                    .alpha(0f)
+                    .setDuration(210L)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .setListener(new AnimatorListenerAdapter() {
+                        @Override public void onAnimationEnd(Animator animation) {
+                            closing.setTranslationX(0f);
+                            closing.setAlpha(1f);
+                            if (!closingTab.equals(currentTab)) closing.setVisibility(View.GONE);
+                        }
+                    })
+                    .start();
+            } else {
+                v.setTranslationX(0f);
+                v.setAlpha(1f);
+                v.setVisibility(View.GONE);
             }
         }
 
@@ -433,6 +538,7 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
 
         if ("home".equals(tab) && homePanel != null) homePanel.refresh();
         else if ("photos".equals(tab) && photosPanel != null) photosPanel.refreshList();
+        else if ("horoscope".equals(tab) && horoscopePanel != null) horoscopePanel.refresh();
         else if ("apps".equals(tab) && appsPanel != null) appsPanel.refresh();
         else if ("notes".equals(tab) && notesPanel != null) notesPanel.refresh();
         else if ("settings".equals(tab) && settingsPanel != null) settingsPanel.refresh();
@@ -480,6 +586,7 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
     public void onStateUpdated(String what) {
         if ("home".equals(currentTab) && homePanel != null) homePanel.refresh();
         else if ("music".equals(currentTab) && musicPanel != null && ("media".equals(what) || "all".equals(what))) musicPanel.refresh();
+        else if ("horoscope".equals(currentTab) && horoscopePanel != null && ("horoscope".equals(what) || "all".equals(what))) horoscopePanel.refresh();
         else if ("focus".equals(currentTab) && focusPanel != null && ("focus".equals(what) || "all".equals(what))) focusPanel.updateTimerDisplay();
         else if ("notes".equals(currentTab) && notesPanel != null && ("note".equals(what) || "all".equals(what))) notesPanel.refresh();
         else if ("settings".equals(currentTab) && settingsPanel != null) settingsPanel.refresh();

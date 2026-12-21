@@ -215,16 +215,118 @@ def parse_lrc(lrc_text):
 
 
 def clean_track_query(title, artist):
-    clean = re.sub(r"\s*[\(\[](?:official|lyrics?|lyrical|music\s*video|audio|hd|4k|visualizer|live|video\s*album|feat\.?|ft\.?)[^\)\]]*[\)\]]", "", title or "", flags=re.I)
+    clean = re.sub(r"\s*[\(\[](?:official|lyrics?|lyrical|music\s*video|full\s*(?:video|audio|song)|audio|hd|4k|visualizer|live|video\s*album|feat\.?|ft\.?)[^\)\]]*[\)\]]", "", title or "", flags=re.I)
     clean = re.sub(r"\s*-\s*(?:remaster(?:ed)?|radio\s*edit|single\s*version|explicit|clean).*$", "", clean, flags=re.I)
     clean = re.sub(r"\s*\|.*$", "", clean).strip()
     clean_artist = re.sub(r"\s*[—–]\s*.*$", "", artist or "").strip()
-    clean_artist = re.sub(r"\s*(?:vevo|official|topic)\s*$", "", clean_artist, flags=re.I).strip()
+    clean_artist = re.sub(r"\s*(?:[-—–]\s*)?(?:vevo|official|topic)\s*$", "", clean_artist, flags=re.I).strip()
     if " - " in clean:
         left, right = clean.split(" - ", 1)
         if left.strip() and right.strip():
             return right.strip(), left.strip()
     return clean.strip(), clean_artist
+
+
+ZODIAC_SIGNS = [
+    {"id": "aries", "name": "Aries", "symbol": "\u2648", "dates": "Mar 21 - Apr 19", "element": "Fire", "planet": "Mars"},
+    {"id": "taurus", "name": "Taurus", "symbol": "\u2649", "dates": "Apr 20 - May 20", "element": "Earth", "planet": "Venus"},
+    {"id": "gemini", "name": "Gemini", "symbol": "\u264A", "dates": "May 21 - Jun 20", "element": "Air", "planet": "Mercury"},
+    {"id": "cancer", "name": "Cancer", "symbol": "\u264B", "dates": "Jun 21 - Jul 22", "element": "Water", "planet": "Moon"},
+    {"id": "leo", "name": "Leo", "symbol": "\u264C", "dates": "Jul 23 - Aug 22", "element": "Fire", "planet": "Sun"},
+    {"id": "virgo", "name": "Virgo", "symbol": "\u264D", "dates": "Aug 23 - Sep 22", "element": "Earth", "planet": "Mercury"},
+    {"id": "libra", "name": "Libra", "symbol": "\u264E", "dates": "Sep 23 - Oct 22", "element": "Air", "planet": "Venus"},
+    {"id": "scorpio", "name": "Scorpio", "symbol": "\u264F", "dates": "Oct 23 - Nov 21", "element": "Water", "planet": "Pluto"},
+    {"id": "sagittarius", "name": "Sagittarius", "symbol": "\u2650", "dates": "Nov 22 - Dec 21", "element": "Fire", "planet": "Jupiter"},
+    {"id": "capricorn", "name": "Capricorn", "symbol": "\u2651", "dates": "Dec 22 - Jan 19", "element": "Earth", "planet": "Saturn"},
+    {"id": "aquarius", "name": "Aquarius", "symbol": "\u2652", "dates": "Jan 20 - Feb 18", "element": "Air", "planet": "Uranus"},
+    {"id": "pisces", "name": "Pisces", "symbol": "\u2653", "dates": "Feb 19 - Mar 20", "element": "Water", "planet": "Neptune"},
+]
+ZODIAC_MAP = {z["id"]: z for z in ZODIAC_SIGNS}
+HOROSCOPE_MOODS = ("Focused", "Radiant", "Calm", "Inspired", "Confident", "Curious", "Balanced", "Driven")
+HOROSCOPE_COLORS = ("Midnight Blue", "Warm Amber", "Emerald", "Coral Rose", "Silver Mist", "Gold", "Violet", "Teal")
+HOROSCOPE_OPENERS = (
+    "Clarity arrives early today when you focus on one priority instead of scattering attention.",
+    "Steady momentum favors thoughtful conversations and wrapping up unfinished details.",
+    "Your intuition is especially sharp right now; trust calm observation before rushing a decision.",
+    "Creative energy rises through the afternoon, opening an easy path for fresh ideas.",
+    "A grounded pace helps you turn a small opportunity into measurable progress today.",
+    "Warmth in personal exchanges softens tension and brings helpful alignment around shared plans.",
+)
+HOROSCOPE_MIDDLES = (
+    "Keep an eye on timing in work or study blocks: short focused intervals will outperform marathon effort.",
+    "Someone nearby appreciates directness paired with patience, making collaboration unexpectedly smooth.",
+    "Financial or practical choices reward a second look at the details before committing.",
+    "Stepping back briefly from noise resets your perspective and highlights what genuinely deserves your energy.",
+    "Organizing your desk or schedule mid-day clears mental clutter and restores easy confidence.",
+    "Let curiosity guide a new approach instead of forcing an old routine that feels heavy.",
+)
+HOROSCOPE_CLOSINGS = (
+    "Unwind in the evening with music or quiet rest so tomorrow begins refreshed.",
+    "End the day celebrating one concrete win rather than chasing perfection.",
+    "Good news or a warm message arrives best when you keep your evening unhurried.",
+    "Protect your sleep window tonight; steady energy carries forward into the week.",
+)
+
+
+def normalize_zodiac_sign(sign):
+    s = re.sub(r"[^a-z]", "", str(sign or "").lower())
+    return s if s in ZODIAC_MAP else "aries"
+
+
+def build_daily_horoscope_payload(sign, live_text="", source="daily-offline", date_key=None):
+    sign = normalize_zodiac_sign(sign)
+    meta = ZODIAC_MAP[sign]
+    today_key = date_key or time.strftime("%Y-%m-%d")
+    seed_bytes = hashlib.sha256((today_key + "|" + sign).encode("utf-8")).digest()
+    seed = int.from_bytes(seed_bytes[:8], "big")
+    love = 70 + (seed % 29)
+    career = 72 + ((seed >> 7) % 27)
+    wellness = 71 + ((seed >> 14) % 28)
+    lucky_num = 1 + ((seed >> 21) % 99)
+    lucky_color = HOROSCOPE_COLORS[(seed >> 29) % len(HOROSCOPE_COLORS)]
+    mood = HOROSCOPE_MOODS[(seed >> 35) % len(HOROSCOPE_MOODS)]
+    fallback_text = " ".join([
+        HOROSCOPE_OPENERS[seed % len(HOROSCOPE_OPENERS)],
+        HOROSCOPE_MIDDLES[(seed >> 9) % len(HOROSCOPE_MIDDLES)],
+        HOROSCOPE_CLOSINGS[(seed >> 19) % len(HOROSCOPE_CLOSINGS)],
+    ])
+    text = (live_text or "").strip() or fallback_text
+    return {
+        "available": True,
+        "sign": sign,
+        "name": meta["name"],
+        "symbol": meta["symbol"],
+        "dates": meta["dates"],
+        "element": meta["element"],
+        "planet": meta["planet"],
+        "dateKey": today_key,
+        "date": time.strftime("%A, %b %d").replace(" 0", " "),
+        "horoscope": text,
+        "love": love,
+        "career": career,
+        "wellness": wellness,
+        "luckyNumber": lucky_num,
+        "luckyColor": lucky_color,
+        "mood": mood,
+        "source": source if live_text else "daily-offline",
+        "updatedAt": int(time.time() * 1000),
+    }
+
+
+def fetch_daily_horoscope(sign):
+    sign = normalize_zodiac_sign(sign)
+    headers = {"User-Agent": "PhoneBoxLite/1.0"}
+    url = "https://horoscope-app-api.vercel.app/api/v1/get-horoscope/daily?" + urlencode({"sign": sign, "day": "TODAY"})
+    try:
+        with urlopen(Request(url, headers=headers), timeout=4) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
+        data = raw.get("data") if isinstance(raw, dict) else None
+        text = str((data or {}).get("horoscope_data") or "").strip()
+        if text:
+            return build_daily_horoscope_payload(sign, live_text=text, source="live")
+    except Exception:
+        pass
+    return build_daily_horoscope_payload(sign, live_text="", source="daily-offline")
 
 
 def weather_label(code):
@@ -449,6 +551,7 @@ def default_user_preferences():
             "layout": "split", "autoLyrics": True, "lyricSize": "large",
             "lyricOffset": 2.75, "visualizer": "bars", "autoMusicMode": False,
         },
+        "horoscope": {"sign": "aries"},
         "routines": {
             "morning": {"enabled": False, "start": "06:30", "view": "clock", "face": "sky", "theme": "cream"},
             "work": {"enabled": False, "start": "09:30", "view": "home", "face": "hub", "theme": ""},
@@ -504,6 +607,9 @@ class DashboardServer(ThreadingHTTPServer):
         self.notes_file = self.photo_dir / "notes.json"
         self.settings_file = self.photo_dir / "settings.json"
         self.productivity_file = self.photo_dir / "productivity.json"
+        self.horoscope_file = self.photo_dir / "horoscope_cache.json"
+        self.horoscope_lock = threading.Lock()
+        self.horoscope_fetching = set()
         self.settings_lock = threading.RLock()
         self.weather_data = {"available": False}
         self.weather_at = 0.0
@@ -634,7 +740,7 @@ class DashboardServer(ThreadingHTTPServer):
         with self.settings_lock:
             current = self.load_settings()
             fresh = default_user_preferences()
-            for preserved in ("city", "photo", "customShortcuts", "favorites"):
+            for preserved in ("city", "photo", "customShortcuts", "favorites", "horoscope"):
                 if preserved in current:
                     fresh[preserved] = current[preserved]
             self.photo_dir.mkdir(parents=True, exist_ok=True)
@@ -673,6 +779,77 @@ class DashboardServer(ThreadingHTTPServer):
         self.refresh_weather(force=False)
         with self.weather_lock:
             return dict(self.weather_data)
+
+    def _horoscope_cache_path(self):
+        if self.photo_dir != ROOT / ".local":
+            return self.photo_dir / "horoscope_cache.json"
+        return self.horoscope_file
+
+    def _read_horoscope_cache(self):
+        path = self._horoscope_cache_path()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _write_horoscope_cache(self, cache_obj):
+        path = self._horoscope_cache_path()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(cache_obj), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError:
+            pass
+
+    def peek_horoscope(self, sign=None):
+        chosen = normalize_zodiac_sign(sign or (self.load_settings().get("horoscope") or {}).get("sign"))
+        today_key = time.strftime("%Y-%m-%d")
+        cache_key = today_key + "|" + chosen
+        with self.horoscope_lock:
+            cached = self._read_horoscope_cache().get(cache_key)
+        if isinstance(cached, dict) and cached.get("horoscope"):
+            return dict(cached, signs=ZODIAC_SIGNS)
+        if chosen not in self.horoscope_fetching:
+            with self.horoscope_lock:
+                if cache_key not in self.horoscope_fetching:
+                    self.horoscope_fetching.add(cache_key)
+                    threading.Thread(target=self._bg_fetch_horoscope, args=(chosen, cache_key), daemon=True).start()
+        return dict(build_daily_horoscope_payload(chosen, date_key=today_key), signs=ZODIAC_SIGNS)
+
+    def _bg_fetch_horoscope(self, chosen, cache_key):
+        try:
+            res = fetch_daily_horoscope(chosen)
+            with self.horoscope_lock:
+                all_c = self._read_horoscope_cache()
+                if len(all_c) >= 24:
+                    today_prefix = time.strftime("%Y-%m-%d") + "|"
+                    all_c = {k: v for k, v in all_c.items() if k.startswith(today_prefix)}
+                all_c[cache_key] = res
+                self._write_horoscope_cache(all_c)
+        finally:
+            with self.horoscope_lock:
+                self.horoscope_fetching.discard(cache_key)
+
+    def get_horoscope(self, sign=None, force=False):
+        chosen = normalize_zodiac_sign(sign or (self.load_settings().get("horoscope") or {}).get("sign"))
+        today_key = time.strftime("%Y-%m-%d")
+        cache_key = today_key + "|" + chosen
+        if not force:
+            with self.horoscope_lock:
+                cached = self._read_horoscope_cache().get(cache_key)
+            if isinstance(cached, dict) and cached.get("horoscope") and cached.get("source") == "live":
+                return dict(cached, signs=ZODIAC_SIGNS)
+        res = fetch_daily_horoscope(chosen)
+        with self.horoscope_lock:
+            all_c = self._read_horoscope_cache()
+            if len(all_c) >= 24:
+                today_prefix = today_key + "|"
+                all_c = {k: v for k, v in all_c.items() if k.startswith(today_prefix)}
+            all_c[cache_key] = res
+            self._write_horoscope_cache(all_c)
+        return dict(res, signs=ZODIAC_SIGNS)
 
     def read_notes(self):
         mtime = self._mtime_ns(self.notes_file)
@@ -1005,6 +1182,7 @@ class Handler(BaseHTTPRequestHandler):
             state["ageMs"] = max(0, int(time.time() * 1000) - state.get("at", int(time.time() * 1000)))
             state["media"] = media
             state["weather"] = self.server.current_weather()
+            state["horoscope"] = self.server.peek_horoscope()
             state["album"] = self.server.list_album()
             state["note"] = self.server.read_notes()
             state["productivity"] = self.server.read_productivity()
@@ -1143,6 +1321,20 @@ class Handler(BaseHTTPRequestHandler):
                 album=media.get("album", ""), duration=media.get("duration")
             ))
             return
+        if path == "/api/horoscope":
+            if not (self.has_key() or ipaddress.ip_address(self.client_address[0]).is_loopback):
+                self.reply(401, {"error": "Pair the display first."})
+                return
+            qs = urlsplit(self.path).query
+            sign_param = None
+            force_refresh = False
+            for part in qs.split("&"):
+                if part.startswith("sign="):
+                    sign_param = part[5:]
+                elif part == "refresh=1":
+                    force_refresh = True
+            self.reply(200, self.server.get_horoscope(sign_param, force=force_refresh))
+            return
         if path == "/download/PhoneBox.apk":
             apk_path = ROOT.parent / "phonebox-android" / "dist" / "PhoneBox.apk"
             if not apk_path.is_file():
@@ -1251,7 +1443,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError()
                 data = json.loads(self.rfile.read(length))
                 view = data.get("view")
-                if view not in ("home", "apps", "clock", "photos", "music", "robot", "focus", "notes", "weather", "settings"):
+                if view not in ("home", "apps", "clock", "photos", "music", "horoscope", "robot", "focus", "notes", "weather", "settings"):
                     raise ValueError()
                 with self.server.view_lock:
                     self.server.display_view = view
@@ -1339,6 +1531,23 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(401, {"error": "Pair the display first."})
                 return
             self.reply(200, self.server.reset_appearance_settings())
+            return
+        if self.path == "/api/horoscope":
+            if not (self.has_key() or ipaddress.ip_address(self.client_address[0]).is_loopback):
+                self.reply(401, {"error": "Pair the display first."})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 256:
+                    raise ValueError()
+                data = json.loads(self.rfile.read(length))
+                raw_sign = re.sub(r"[^a-z]", "", str(data.get("sign", "")).lower()) if isinstance(data, dict) else ""
+                if raw_sign not in ZODIAC_MAP:
+                    raise ValueError()
+                self.server.save_settings({"horoscope": {"sign": raw_sign}})
+                self.reply(200, self.server.get_horoscope(raw_sign))
+            except (ValueError, UnicodeError, OSError):
+                self.reply(400, {"error": "Invalid zodiac sign."})
             return
         if self.path == "/api/local/shortcuts":
             if not ipaddress.ip_address(self.client_address[0]).is_loopback:

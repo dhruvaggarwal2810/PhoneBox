@@ -43,9 +43,17 @@ The native Android client renders clocks, wallpapers, lyrics, desk pets, widgets
 - **Depth Clock & Personal Albums:** Supports desktop-uploaded personal background photos + transparent PNG foreground depth cutouts rendered in front of the clock numerals, permanently saved in `saved_photos/` on tablet flash.
 
 ### 4. Music Player & Word-by-Word Synced Lyrics (`MusicPanel`)
-- **Windows SMTC Integration (`music_agent.exe`):** Compiled `.NET 4` WinRT helper reads Windows playing track metadata, timeline position, CoreAudio master volume/mute, shuffle, repeat, and late-loading album artwork (`44 MB` RAM, suspended automatically on non-media tabs).
+- **Windows SMTC Integration (`music_agent.exe`):** Compiled `.NET 4` WinRT helper reads Windows playing track metadata, timeline position, playback source app, CoreAudio master volume/mute, shuffle, repeat, and late-loading album artwork (`44 MB` RAM, suspended automatically on non-media tabs).
+- **Source-Aware Lyric Sync (`AM +2.75s` vs `YT +0.00s`):** Automatically detects playback source (`AppleMusic` vs `Chrome`/`Edge`/YouTube/`Spotify`) and keeps per-source calibration offsets so YouTube lyrics stay locked to vocals without jumping ahead while Apple Music keeps its SMTC compensation.
 - **Apple Music Split UI:** Blurred/tinted adaptive background sampled from artwork, rounded art card, custom capsule seek bar, real-time equalizer bars, Shuffle/Repeat/Prev/Play-Pause/Next & Volume `− / Mute / +`.
 - **Interactive Lyrics:** Cached locally per track (`lyrics_cache`), auto-scrolls with stale-response protection, supports **word-by-word highlight** (`words` timing), tap-any-line to seek, `Aa` font scaling (`S / M / L`), `Plain / Sync` toggle, manual timing offset (`±0.25s`), manual reload, and full-screen expanded lyrics.
+
+### 4b. Daily Horoscope Window (`HoroscopePanel`)
+- **All 12 Zodiac Signs (`♈`–`♓`):** Interactive top sign selector, daily date header, reading card, Lucky Number / Lucky Color / Mood tiles, and **Love / Career / Energy** progress bars.
+- **Live + Offline Daily Engine:** Fetches and caches daily horoscopes on the companion (`GET/POST /api/horoscope`, cached once per day per sign) with a seeded offline generator on both Windows and Android so readings remain available offline.
+
+### 4c. Gesture Navigation & Smooth Screen Transitions
+- **Left/Right Swipe Across Windows:** Swipe left or right anywhere outside horizontal sliders/pickers to switch cleanly across windows with hardware-accelerated slide + fade transitions (`ViewPropertyAnimator` on Android, CSS slide keyframes in browser fallback, disabled automatically in `Eco` performance mode).
 
 ### 5. 5 Interactive Desk Pets (`RobotCanvasView`)
 - Switch anytime between **EMO** (skateboard cube robot), **Eilik** (tabletop companion), **Mochi Cat**, **Biscuit Puppy**, and **Boba Panda**.
@@ -86,23 +94,23 @@ PhoneBox/
 ├── .gitignore                         # Excludes .local/, build/, node_modules/, *.jks, logs
 ├── docs/previews/                     # Verified UI screenshots shown above (01..05 .jpg)
 │
-├── phonebox-android/                  # Native Android API 17 Java Application (v2.5.1)
-│   ├── AndroidManifest.xml            # versionCode 26 (2.5.1), minSdk 17, targetSdk 28
+├── phonebox-android/                  # Native Android API 17 Java Application (v2.6.0)
+│   ├── AndroidManifest.xml            # versionCode 27 (2.6.0), minSdk 17, targetSdk 28
 │   ├── build-apk.ps1                  # aapt2 + javac 8 + d8 + zipalign + apksigner pipeline
 │   ├── connect-usb.ps1                # Optional USB ADB tunnel helper (tcp:8783)
-│   ├── dist/PhoneBox.apk              # Signed v1/v2/v3 APK (~7.43 MB w/ offline photos)
+│   ├── dist/PhoneBox.apk              # Signed v1/v2/v3 APK (~7.8 MB w/ offline photos)
 │   ├── assets/wallpapers/             # 49 crisp 1024x600 wallpapers + catalog.json
 │   ├── res/                           # Adaptive icons & dark Material theme resources
 │   └── src/main/java/com/phonebox/lite/
-│       ├── MainActivity.java          # Fullscreen ambient lifecycle, lazy tabs & dock gestures
-│       ├── SyncEngine.java            # UDP discovery, TCP NDJSON stream, HTTP fallback & sync queue
+│       ├── MainActivity.java          # Fullscreen ambient lifecycle, lazy tabs, swipe slide transitions & dock gestures
+│       ├── SyncEngine.java            # UDP discovery, TCP NDJSON stream, source-aware lyrics & Horoscope sync
 │       ├── AssetCache.java            # Bundled asset reader, saved_photos/, 32-bit LRU decoder
 │       ├── ClockCanvasView.java       # 14 local hardware-accelerated Canvas clock faces
 │       ├── RobotCanvasView.java       # 5 animated desk pets & particle system
-│       └── DashboardViews.java        # Home, Photos, Music/Lyrics, Apps (vector logos), Focus, Notes, Settings
+│       └── DashboardViews.java        # Home, Photos, Music/Lyrics, Horoscope, Apps (vector logos), Focus, Notes, Settings
 │
 └── phonebox-lite/                     # Lightweight Windows Companion & Web Fallback
-    ├── server.py                      # HTTP server, WindowsStats, LRCLIB synced lyrics, migration & catalog
+    ├── server.py                      # HTTP server, WindowsStats, Horoscope API, LRCLIB synced lyrics & catalog
     ├── native_bridge.py               # UDP beacon (8781), TCP NDJSON delta broadcaster & USB bridge
     ├── media.py                       # Media subprocess manager with passive peek & SMTC auto-suspend
     ├── music_agent.cs / .exe          # Compiled .NET 4 WinRT SMTC & CoreAudio volume bridge (~44 MB)
@@ -112,7 +120,7 @@ PhoneBox/
     ├── PhoneBox Control.ps1 / .vbs    # Dark desktop start/stop controller UI
     ├── allow-firewall.ps1             # Opens Windows Firewall TCP 8780/8781 & UDP 8781 (Private)
     ├── static/                        # ES5 Tablet WebView UI (viewer.html/js), Desktop Home (homeview), Setup UI & wallpapers
-    └── tests/                         # 18 Python unit/integration tests + 22 Playwright (Chromium + WebKit) tests
+    └── tests/                         # 19 Python unit/integration tests + 24 Playwright (Chromium + WebKit) tests
 ```
 
 ---
@@ -129,10 +137,10 @@ PhoneBox/
 # Rebuild signed Android API 17 APK (dist\PhoneBox.apk)
 powershell -ExecutionPolicy Bypass -File .\phonebox-android\build-apk.ps1
 
-# Run backend + native bridge unit tests (18 tests)
+# Run backend + native bridge unit tests (19 tests)
 cd .\phonebox-lite
 python -m unittest discover -s tests -p "test_*.py" -v
 
-# Run Playwright fallback browser tests (22 tests)
+# Run Playwright fallback browser tests (24 tests)
 npx playwright test --reporter=list
 ```

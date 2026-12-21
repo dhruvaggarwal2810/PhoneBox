@@ -170,7 +170,7 @@ test('wallpapers and Apple Music full-screen lyrics never trap navigation and di
     json: {
       host: 'PC', at: Date.now(), cpu: 12, memory: { percent: 40 }, disk: { free: 1e11 },
       weather: { available: true, temp: 24, condition: 'Clear', city: 'Delhi', sunset: '17:30' },
-      media: { available: true, title: 'Brownie', artist: 'Cheema Y & Gur Sidhu', album: 'Area 51', status: 'Playing', position: 37, duration: 120, canToggle: true, canNext: true, canPrevious: true, canSeek: true }
+      media: { available: true, title: 'Brownie', artist: 'Cheema Y & Gur Sidhu', album: 'Area 51', source: 'AppleInc.AppleMusicWin_nzyj5cx40ttqa!App', status: 'Playing', position: 37, duration: 120, canToggle: true, canNext: true, canPrevious: true, canSeek: true }
     }
   }));
   await page.route('**/api/lyrics', route => route.fulfill({
@@ -200,7 +200,7 @@ test('wallpapers and Apple Music full-screen lyrics never trap navigation and di
   await expect(page.locator('#nt-music')).toHaveClass(/active/);
   await expect(page.locator('#nt-m-artist')).toContainText('Area 51');
   await expect(page.locator('#nt-m-rem')).toContainText('-1:2');
-  await expect(page.locator('#nt-lyr-offset')).toHaveText('+2.75s');
+  await expect(page.locator('#nt-lyr-offset')).toHaveText('AM +2.75s');
   await expect(page.locator('.nt-lyr-line.active')).toContainText('Farm house');
   await expect(page.locator('.nt-lyr-line.active .nt-lyr-word.sung').first()).toBeVisible();
   await page.locator('#nt-m-fulllyr').click();
@@ -257,4 +257,72 @@ test('12h clocks, Unsplash wallpapers, zero overflow on 1024x600 & 1024x500, and
   await page.locator('#nt-face-picker [data-nt-face="nightcurve"]').click();
   await expect(page.locator('#nt-nightcurve')).toHaveClass(/active/);
   await expect(page.locator('#nt-nc-arc-time')).toHaveText(/\d{1,2}:\d{2}/);
+});
+
+test('YouTube lyrics stay at 0.00s offset, Horoscope screen switches signs, and horizontal swipe changes windows', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('pbl-key', 'a'.repeat(64)));
+  await page.route('**/api/view', route => route.fulfill({ json: { ok: true } }));
+  await page.route('**/api/horoscope*', route => {
+    const req = route.request();
+    const isLeo = req.url().indexOf('sign=leo') !== -1 || (req.postData() || '').indexOf('leo') !== -1;
+    route.fulfill({
+      json: isLeo ? {
+        available: true, sign: 'leo', name: 'Leo', symbol: '\u264C',
+        dates: 'Jul 23 - Aug 22', element: 'Fire', planet: 'Sun',
+        date: 'Monday, Dec 21', horoscope: 'Warm solar clarity puts you ahead on creative priorities today.',
+        luckyNumber: 19, luckyColor: 'Gold', mood: 'Radiant', love: 91, career: 88, wellness: 86, source: 'live'
+      } : {
+        available: true, sign: 'aries', name: 'Aries', symbol: '\u2648',
+        dates: 'Mar 21 - Apr 19', element: 'Fire', planet: 'Mars',
+        date: 'Monday, Dec 21', horoscope: 'A focused start brings steady progress through the afternoon.',
+        luckyNumber: 7, luckyColor: 'Warm Amber', mood: 'Focused', love: 84, career: 89, wellness: 82, source: 'live'
+      }
+    });
+  });
+  await page.route('**/api/lite', route => route.fulfill({
+    json: {
+      host: 'PC', at: Date.now(), cpu: 10, memory: { percent: 35 }, disk: { free: 1e11 },
+      weather: { available: true, temp: 22, condition: 'Clear', city: 'Delhi', sunset: '17:30' },
+      horoscope: {
+        available: true, sign: 'aries', name: 'Aries', symbol: '\u2648',
+        dates: 'Mar 21 - Apr 19', element: 'Fire', planet: 'Mars',
+        date: 'Monday, Dec 21', horoscope: 'A focused start brings steady progress through the afternoon.',
+        luckyNumber: 7, luckyColor: 'Warm Amber', mood: 'Focused', love: 84, career: 89, wellness: 82, source: 'live'
+      },
+      media: {
+        available: true, title: 'Starboy', artist: 'The Weeknd', album: '',
+        source: 'chrome.exe', status: 'Playing', position: 21, duration: 180, canToggle: true, canNext: true, canPrevious: true
+      }
+    }
+  }));
+  await page.route('**/api/lyrics', route => route.fulfill({
+    json: {
+      available: true, key: 'Starboy|The Weeknd',
+      synced: [
+        { time: 10, text: 'Early intro line' },
+        { time: 20, text: 'Right on time YouTube line' },
+        { time: 23.5, text: 'Too early if +2.75s applied!' }
+      ],
+      plain: ''
+    }
+  }));
+  await page.goto('/');
+  await expect(page.locator('#status')).toHaveText('TABLET MODE', { timeout: 10000 });
+  // Swipe left twice: clock -> photos -> music
+  await page.mouse.move(780, 300); await page.mouse.down(); await page.mouse.move(280, 305); await page.mouse.up();
+  await expect(page.locator('#nt-photos')).toHaveClass(/active/);
+  await page.mouse.move(780, 300); await page.mouse.down(); await page.mouse.move(280, 305); await page.mouse.up();
+  await expect(page.locator('#nt-music')).toHaveClass(/active/);
+  await expect(page.locator('#nt-lyr-offset')).toHaveText('YT +0.00s');
+  await expect(page.locator('.nt-lyr-line.active')).toContainText('Right on time YouTube line');
+  // Swipe left from Music -> Horoscope
+  await page.mouse.move(780, 300); await page.mouse.down(); await page.mouse.move(280, 305); await page.mouse.up();
+  await expect(page.locator('#nt-horoscope')).toHaveClass(/active/);
+  await expect(page.locator('#nt-horo-name')).toHaveText('Aries');
+  await page.locator('#nt-horo-signs [data-hz="leo"]').click();
+  await expect(page.locator('#nt-horo-name')).toHaveText('Leo');
+  await expect(page.locator('#nt-horo-mood')).toHaveText('Radiant');
+  // Swipe right from Horoscope -> Music
+  await page.mouse.move(220, 300); await page.mouse.down(); await page.mouse.move(760, 305); await page.mouse.up();
+  await expect(page.locator('#nt-music')).toHaveClass(/active/);
 });

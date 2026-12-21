@@ -1647,14 +1647,15 @@ public final class DashboardViews {
         }
 
         private void nudgeOffset(float delta) {
-            float cur = ui.sync.getPrefs().getFloat("lyric_offset", 2.75f) + delta;
-            ui.sync.getPrefs().edit().putFloat("lyric_offset", cur).apply();
+            ui.sync.setLyricOffset(ui.sync.getLyricOffset() + delta);
             updateOffsetLabel();
+            activeIdx = -1;
+            updatePlaybackUi();
         }
 
         private void updateOffsetLabel() {
-            float off = ui.sync.getPrefs().getFloat("lyric_offset", 2.75f);
-            offsetTv.setText(String.format(Locale.US, "%+.2fs", off));
+            float off = ui.sync.getLyricOffset();
+            offsetTv.setText(String.format(Locale.US, "%s%+.2fs", ui.sync.getMediaSourceShortLabel(), off));
         }
 
         public void setActive(boolean on) {
@@ -1704,6 +1705,7 @@ public final class DashboardViews {
             }
 
             checkTrackChanged();
+            updateOffsetLabel();
             updatePlaybackUi();
         }
 
@@ -1805,7 +1807,7 @@ public final class DashboardViews {
                                 JSONObject o = new JSONObject();
                                 o.put("kind", "media");
                                 o.put("action", "seek");
-                                o.put("position", Math.max(0, t - ui.sync.getPrefs().getFloat("lyric_offset", 2.75f)));
+                                o.put("position", Math.max(0, t - ui.sync.getLyricOffset()));
                                 ui.sync.sendControl(o);
                             } catch (Exception ignored) {}
                         }
@@ -1832,7 +1834,7 @@ public final class DashboardViews {
             if (showVis) eqView.setPlaying(true);
 
             if (!lyricsSyncedAvail || lineTimes.isEmpty()) return;
-            double off = playing ? ui.sync.getPrefs().getFloat("lyric_offset", 2.75f) : 0.0;
+            double off = playing ? ui.sync.getLyricOffset() : 0.0;
             double syncPos = pos + off;
             int nextIdx = -1;
             for (int i = 0; i < lineTimes.size(); i++) {
@@ -2753,7 +2755,7 @@ public final class DashboardViews {
             mCard.addView(wrapScrollRow(ui.ctx, mRow));
             col.addView(mCard, cardGap);
 
-            TextView aboutTv = ui.makeLabel("PhoneBox Lite v2.5.1 · Designed by Dhruv Aggarwal", 12, pal[3], false);
+            TextView aboutTv = ui.makeLabel("PhoneBox Lite v2.6.0 · Designed by Dhruv Aggarwal", 12, pal[3], false);
             aboutTv.setGravity(Gravity.CENTER);
             aboutTv.setPadding(0, ui.dp(14), 0, ui.dp(4));
             col.addView(aboutTv);
@@ -2799,6 +2801,307 @@ public final class DashboardViews {
                 + "\nPerformance: " + ui.sync.getPerfMode().toUpperCase(Locale.US) + " · App Heap: " + fmtBytes(usedMem) + " / " + fmtBytes(maxMem)
                 + "\nCache (" + (ui.cache.isUsingExternalStorage() ? "External/SD" : "Internal") + "): " + fmtBytes(ui.cache.getDiskUsageBytes()) + " used · " + fmtBytes(ui.cache.getAvailableStorageBytes()) + " free"
             );
+        }
+    }
+
+    /** Daily Horoscope Window with all 12 zodiac signs, cached live reading & offline daily engine. */
+    public static final class HoroscopePanel {
+        public final LinearLayout root;
+        private final DashboardViews ui;
+        private final TextView dateTv;
+        private final TextView symbolTv;
+        private final TextView signNameTv;
+        private final TextView signDatesTv;
+        private final TextView sourceBadgeTv;
+        private final TextView readingTv;
+        private final TextView luckyNumTv;
+        private final TextView luckyColorTv;
+        private final TextView moodTv;
+        private final TextView loveValTv;
+        private final TextView careerValTv;
+        private final TextView wellnessValTv;
+        private final View loveBarFill;
+        private final View careerBarFill;
+        private final View wellnessBarFill;
+        private final LinearLayout bodySplit;
+        private final LinearLayout leftCard;
+        private final LinearLayout rightCol;
+        private final List<Button> signButtons = new ArrayList<Button>();
+        private final String[] signIds = {
+            "aries", "taurus", "gemini", "cancer", "leo", "virgo",
+            "libra", "scorpio", "sagittarius", "capricorn", "aquarius", "pisces"
+        };
+        private final String[] signLabels = {
+            "\u2648 Aries", "\u2649 Taurus", "\u264A Gemini", "\u264B Cancer",
+            "\u264C Leo", "\u264D Virgo", "\u264E Libra", "\u264F Scorpio",
+            "\u2650 Sagittarius", "\u2651 Capricorn", "\u2652 Aquarius", "\u2653 Pisces"
+        };
+        private boolean isPortrait = false;
+        private boolean loadedOnce = false;
+
+        public HoroscopePanel(final DashboardViews ui) {
+            this.ui = ui;
+            root = new LinearLayout(ui.ctx) {
+                @Override
+                protected void onSizeChanged(int w, int h, int ow, int oh) {
+                    super.onSizeChanged(w, h, ow, oh);
+                    final boolean p = h > w && w > 0;
+                    if (p != isPortrait) {
+                        isPortrait = p;
+                        post(new Runnable() { @Override public void run() { applyOrientation(); } });
+                    }
+                }
+            };
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(66));
+            GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.parseColor("#0D1226"), Color.parseColor("#181D3D"), Color.parseColor("#090B16")}
+            );
+            root.setBackground(bg);
+
+            // Top Header
+            LinearLayout hdr = new LinearLayout(ui.ctx);
+            hdr.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout titleCol = new LinearLayout(ui.ctx);
+            titleCol.setOrientation(LinearLayout.VERTICAL);
+            TextView titleTv = ui.makeLabel("Daily Horoscope", 22, Color.WHITE, true);
+            dateTv = ui.makeLabel("Today's Cosmic Forecast", 12, Color.parseColor("#B5C2E3"), false);
+            titleCol.addView(titleTv);
+            titleCol.addView(dateTv);
+            hdr.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            Button refBtn = ui.makePillBtn("Refresh", Color.parseColor("#26C7A4FF"), Color.parseColor("#E9DCFF"));
+            refBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { loadSign(ui.sync.horoscopeSign, true); }
+            });
+            Button menuBtn = ui.makePillBtn("Menu", Color.parseColor("#24FFFFFF"), Color.WHITE);
+            menuBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { ui.nav.onRevealDock(); }
+            });
+            LinearLayout.LayoutParams bSp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bSp.leftMargin = ui.dp(8);
+            hdr.addView(refBtn);
+            hdr.addView(menuBtn, bSp);
+            root.addView(hdr, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            // 12 Zodiac sign selector bar
+            HorizontalScrollView signSv = new HorizontalScrollView(ui.ctx);
+            signSv.setHorizontalScrollBarEnabled(false);
+            signSv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            LinearLayout signRow = new LinearLayout(ui.ctx);
+            signRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams sSp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sSp.rightMargin = ui.dp(6);
+            for (int i = 0; i < signIds.length; i++) {
+                final String sid = signIds[i];
+                Button sb = ui.makePillBtn(signLabels[i], Color.parseColor("#22FFFFFF"), Color.parseColor("#D5DCF0"));
+                sb.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { loadSign(sid, false); }
+                });
+                signButtons.add(sb);
+                signRow.addView(sb, sSp);
+            }
+            signSv.addView(signRow);
+            LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            svLp.topMargin = ui.dp(10);
+            svLp.bottomMargin = ui.dp(12);
+            root.addView(signSv, svLp);
+
+            // Main Split Card Area
+            bodySplit = new LinearLayout(ui.ctx);
+            bodySplit.setOrientation(LinearLayout.HORIZONTAL);
+
+            leftCard = new LinearLayout(ui.ctx);
+            leftCard.setOrientation(LinearLayout.VERTICAL);
+            leftCard.setPadding(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(16));
+            leftCard.setBackground(roundRect(Color.parseColor("#1AFFFFFF"), Color.parseColor("#2CFFFFFF"), ui.dp(24), ui.dp(1)));
+
+            LinearLayout heroRow = new LinearLayout(ui.ctx);
+            heroRow.setGravity(Gravity.CENTER_VERTICAL);
+            symbolTv = ui.makeLabel("\u2648", 38, Color.parseColor("#FFD584"), true);
+            symbolTv.setPadding(0, 0, ui.dp(14), 0);
+            LinearLayout heroMeta = new LinearLayout(ui.ctx);
+            heroMeta.setOrientation(LinearLayout.VERTICAL);
+            signNameTv = ui.makeLabel("Aries", 22, Color.WHITE, true);
+            signDatesTv = ui.makeLabel("Mar 21 - Apr 19 · Fire · Mars", 12, Color.parseColor("#B5C2E3"), false);
+            heroMeta.addView(signNameTv);
+            heroMeta.addView(signDatesTv);
+            heroRow.addView(symbolTv);
+            heroRow.addView(heroMeta, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            sourceBadgeTv = ui.makeLabel("DAILY", 10, Color.parseColor("#0B0E18"), true);
+            sourceBadgeTv.setPadding(ui.dp(9), ui.dp(4), ui.dp(9), ui.dp(4));
+            sourceBadgeTv.setBackground(roundRect(Color.parseColor("#FFD584"), Color.TRANSPARENT, ui.dp(999), 0));
+            heroRow.addView(sourceBadgeTv);
+            leftCard.addView(heroRow);
+
+            ScrollView rSv = new ScrollView(ui.ctx);
+            rSv.setVerticalScrollBarEnabled(false);
+            readingTv = ui.makeLabel("Loading your daily cosmic guidance...", 17, Color.parseColor("#F5F7FF"), false);
+            readingTv.setLineSpacing(ui.dp(4), 1.25f);
+            readingTv.setPadding(0, ui.dp(12), 0, ui.dp(4));
+            rSv.addView(readingTv);
+            leftCard.addView(rSv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+            // Right side: Lucky stats + Love / Career / Wellness meters
+            rightCol = new LinearLayout(ui.ctx);
+            rightCol.setOrientation(LinearLayout.VERTICAL);
+
+            LinearLayout chipRow = new LinearLayout(ui.ctx);
+            chipRow.setOrientation(LinearLayout.HORIZONTAL);
+            luckyNumTv = addMiniStat(chipRow, "LUCKY NO.", "--", Color.parseColor("#FFD584"));
+            luckyColorTv = addMiniStat(chipRow, "LUCKY COLOR", "--", Color.parseColor("#C7A4FF"));
+            moodTv = addMiniStat(chipRow, "MOOD", "--", Color.parseColor("#7CE8D0"));
+            rightCol.addView(chipRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            LinearLayout metersCard = new LinearLayout(ui.ctx);
+            metersCard.setOrientation(LinearLayout.VERTICAL);
+            metersCard.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
+            metersCard.setBackground(roundRect(Color.parseColor("#16FFFFFF"), Color.parseColor("#24FFFFFF"), ui.dp(22), ui.dp(1)));
+            LinearLayout.LayoutParams mcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+            mcLp.topMargin = ui.dp(10);
+
+            TextView mHdr = ui.makeLabel("TODAY'S ALIGNMENT", 11, Color.parseColor("#B5C2E3"), true);
+            mHdr.setPadding(0, 0, 0, ui.dp(8));
+            metersCard.addView(mHdr);
+
+            View[] barsOut = new View[2];
+            loveValTv = addScoreBar(metersCard, "Love & Harmony", Color.parseColor("#FF7E9D"), barsOut);
+            loveBarFill = barsOut[0];
+            careerValTv = addScoreBar(metersCard, "Career & Focus", Color.parseColor("#70B8FF"), barsOut);
+            careerBarFill = barsOut[0];
+            wellnessValTv = addScoreBar(metersCard, "Energy & Vitality", Color.parseColor("#5AE6B5"), barsOut);
+            wellnessBarFill = barsOut[0];
+            rightCol.addView(metersCard, mcLp);
+
+            LinearLayout.LayoutParams lcLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.58f);
+            lcLp.rightMargin = ui.dp(12);
+            bodySplit.addView(leftCard, lcLp);
+            bodySplit.addView(rightCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f));
+            root.addView(bodySplit, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+            renderPayload(ui.sync.horoscopeData != null ? ui.sync.horoscopeData : SyncEngine.buildOfflineHoroscope(ui.sync.horoscopeSign));
+        }
+
+        private TextView addMiniStat(LinearLayout parent, String label, String val, int accent) {
+            LinearLayout box = new LinearLayout(ui.ctx);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10));
+            box.setBackground(roundRect(Color.parseColor("#18FFFFFF"), Color.parseColor("#24FFFFFF"), ui.dp(18), ui.dp(1)));
+            TextView lblTv = ui.makeLabel(label, 9, Color.parseColor("#A7B4D6"), true);
+            TextView valTv = ui.makeLabel(val, 14, accent, true);
+            valTv.setSingleLine(true);
+            valTv.setEllipsize(TextUtils.TruncateAt.END);
+            valTv.setPadding(0, ui.dp(3), 0, 0);
+            box.addView(lblTv);
+            box.addView(valTv);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (parent.getChildCount() > 0) lp.leftMargin = ui.dp(8);
+            parent.addView(box, lp);
+            return valTv;
+        }
+
+        private TextView addScoreBar(LinearLayout parent, String title, int color, View[] fillOut) {
+            LinearLayout row = new LinearLayout(ui.ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, ui.dp(4), 0, ui.dp(4));
+            TextView nameTv = ui.makeLabel(title, 13, Color.parseColor("#E6ECFF"), true);
+            TextView pctTv = ui.makeLabel("85%", 13, color, true);
+            row.addView(nameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(pctTv);
+            parent.addView(row);
+
+            FrameLayout track = new FrameLayout(ui.ctx);
+            track.setBackground(roundRect(Color.parseColor("#22FFFFFF"), Color.TRANSPARENT, ui.dp(999), 0));
+            View fill = new View(ui.ctx);
+            fill.setBackground(roundRect(color, Color.TRANSPARENT, ui.dp(999), 0));
+            track.addView(fill, new FrameLayout.LayoutParams(ui.dp(120), ViewGroup.LayoutParams.MATCH_PARENT));
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(8));
+            tLp.bottomMargin = ui.dp(8);
+            parent.addView(track, tLp);
+            fillOut[0] = fill;
+            return pctTv;
+        }
+
+        private void applyOrientation() {
+            if (isPortrait) {
+                bodySplit.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.56f);
+                lLp.bottomMargin = ui.dp(10);
+                leftCard.setLayoutParams(lLp);
+                rightCol.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.44f));
+            } else {
+                bodySplit.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.58f);
+                lLp.rightMargin = ui.dp(12);
+                leftCard.setLayoutParams(lLp);
+                rightCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f));
+            }
+        }
+
+        private void loadSign(String sign, boolean force) {
+            styleButtons(sign);
+            ui.sync.loadHoroscope(sign, force, new SyncEngine.DataCallback<JSONObject>() {
+                @Override public void onResult(JSONObject res) {
+                    if (res != null) renderPayload(res);
+                }
+            });
+        }
+
+        private void styleButtons(String activeSign) {
+            for (int i = 0; i < signButtons.size(); i++) {
+                boolean sel = signIds[i].equals(activeSign);
+                Button b = signButtons.get(i);
+                b.setBackground(roundRect(sel ? Color.parseColor("#FFD584") : Color.parseColor("#1EFFFFFF"), Color.parseColor("#2AFFFFFF"), ui.dp(999), ui.dp(1)));
+                b.setTextColor(sel ? Color.parseColor("#0D1226") : Color.parseColor("#E3E9FA"));
+            }
+        }
+
+        private void setBarWidth(final View fill, final int pct) {
+            final View track = (View) fill.getParent();
+            track.post(new Runnable() {
+                @Override public void run() {
+                    int tw = track.getWidth();
+                    if (tw <= 0) tw = ui.dp(220);
+                    ViewGroup.LayoutParams lp = fill.getLayoutParams();
+                    lp.width = Math.max(ui.dp(12), Math.round(tw * Math.max(0, Math.min(100, pct)) / 100f));
+                    fill.setLayoutParams(lp);
+                }
+            });
+        }
+
+        public void renderPayload(JSONObject h) {
+            if (h == null) return;
+            String sign = h.optString("sign", ui.sync.horoscopeSign);
+            styleButtons(sign);
+            setIfDiff(dateTv, h.optString("date", "Today's Horoscope") + " · Personalized Daily Guide");
+            setIfDiff(symbolTv, h.optString("symbol", "\u2648"));
+            setIfDiff(signNameTv, h.optString("name", "Aries"));
+            setIfDiff(signDatesTv, h.optString("dates", "") + " · " + h.optString("element", "") + " · " + h.optString("planet", ""));
+            boolean live = "live".equals(h.optString("source", ""));
+            setIfDiff(sourceBadgeTv, live ? "LIVE DAILY" : "DAILY CACHE");
+            setIfDiff(readingTv, h.optString("horoscope", ""));
+            setIfDiff(luckyNumTv, String.valueOf(h.optInt("luckyNumber", 7)));
+            setIfDiff(luckyColorTv, h.optString("luckyColor", "Gold"));
+            setIfDiff(moodTv, h.optString("mood", "Focused"));
+            int love = h.optInt("love", 85);
+            int career = h.optInt("career", 88);
+            int wellness = h.optInt("wellness", 84);
+            setIfDiff(loveValTv, love + "%");
+            setIfDiff(careerValTv, career + "%");
+            setIfDiff(wellnessValTv, wellness + "%");
+            setBarWidth(loveBarFill, love);
+            setBarWidth(careerBarFill, career);
+            setBarWidth(wellnessBarFill, wellness);
+        }
+
+        public void refresh() {
+            if (!loadedOnce) {
+                loadedOnce = true;
+                loadSign(ui.sync.horoscopeSign, false);
+            } else if (ui.sync.horoscopeData != null) {
+                renderPayload(ui.sync.horoscopeData);
+            }
         }
     }
 }

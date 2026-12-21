@@ -132,6 +132,7 @@ class NativeBridge:
             "stats": stats,
             "media": self._build_media(),
             "weather": self.server.current_weather(),
+            "horoscope": self.server.peek_horoscope() if hasattr(self.server, "peek_horoscope") else None,
             "focus": self.server.read_focus(),
             "note": self.server.read_notes(),
             "productivity": self.server.read_productivity(),
@@ -296,7 +297,7 @@ class NativeBridge:
         step = 1.0 if detailed else 2.5
         return json.dumps({
             "a": m.get("available"), "t": m.get("title"), "r": m.get("artist"),
-            "al": m.get("album"), "s": m.get("status"), "v": m.get("volume"),
+            "al": m.get("album"), "s": m.get("status"), "src": m.get("source"), "v": m.get("volume"),
             "mu": m.get("muted"), "sh": m.get("shuffle"), "rp": m.get("repeat"),
             "art": m.get("artId"), "pos": round(float(m.get("position") or 0) / step) if m.get("status") == "Playing" else m.get("position"),
         }, sort_keys=True)
@@ -336,10 +337,17 @@ class NativeBridge:
             return
         if kind == "view":
             v = cmd.get("view")
-            if v in ("home", "clock", "photos", "music", "robot", "apps", "focus", "notes", "settings"):
+            if v in ("home", "clock", "photos", "music", "horoscope", "robot", "apps", "focus", "notes", "settings"):
                 with self.server.view_lock:
                     self.server.display_view = v
                 self._send_line(conn, write_lock, {"type": "ack", "id": msg_id, "ok": True})
+            return
+        if kind == "horoscope_sign":
+            sign = str(cmd.get("sign", "")).strip().lower()
+            if sign:
+                self.server.save_settings({"horoscope": {"sign": sign}})
+                horo = self.server.get_horoscope(sign) if hasattr(self.server, "get_horoscope") else None
+                self._send_line(conn, write_lock, {"type": "horoscope", "id": msg_id, "horoscope": horo})
             return
         if kind == "fetch":
             res = self._exec_fetch(str(cmd.get("path", "")))
@@ -371,6 +379,14 @@ class NativeBridge:
             if fn:
                 return {"ok": True, "json": fn(title, artist, album, dur)}
             return {"ok": True, "json": {"available": False, "synced": [], "plain": ""}}
+        if path.startswith("/api/horoscope"):
+            fn = getattr(self.server, "get_horoscope", None)
+            if not fn:
+                return {"ok": False}
+            qs = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+            sign = (qs.get("sign") or [None])[0]
+            force = (qs.get("refresh") or ["0"])[0] == "1"
+            return {"ok": True, "json": fn(sign, force=force)}
         if path == "/api/wallpapers":
             items = getattr(self.server, "wallpaper_catalog", [])
             return {"ok": True, "json": {"items": items, "album": self.server.list_album()}}

@@ -111,6 +111,7 @@ public final class SyncEngine {
     public volatile String mediaArtist = "";
     public volatile String mediaAlbum = "";
     public volatile String mediaStatus = "Stopped";
+    public volatile String mediaSource = "";
     public volatile double mediaPosition = 0;
     public volatile double mediaDuration = 0;
     public volatile long mediaSampleLocalMs = 0L;
@@ -134,6 +135,8 @@ public final class SyncEngine {
     public volatile JSONArray todos = new JSONArray();
     public volatile JSONArray wallpapers = new JSONArray();
     public volatile JSONArray album = new JSONArray();
+    public volatile String horoscopeSign = "aries";
+    public volatile JSONObject horoscopeData = null;
 
     private Socket activeSocket;
     private OutputStream activeOut;
@@ -174,6 +177,13 @@ public final class SyncEngine {
         weatherCond = prefs.getString("weather_cond", "");
         weatherCity = prefs.getString("weather_city", "");
         weatherSunset = prefs.getString("weather_sunset", "--:--");
+        horoscopeSign = prefs.getString("horoscope_sign", "aries");
+        try {
+            String hj = prefs.getString("horoscope_json", "");
+            if (hj.length() > 2) horoscopeData = new JSONObject(hj);
+        } catch (Exception ignored) {
+            horoscopeData = null;
+        }
         try {
             String t = prefs.getString("todos_json", "[]");
             todos = new JSONArray(t);
@@ -369,6 +379,37 @@ public final class SyncEngine {
         double p = mediaPosition + (System.currentTimeMillis() - mediaSampleLocalMs) / 1000.0;
         if (mediaDuration > 0 && p > mediaDuration) p = mediaDuration;
         return Math.max(0, p);
+    }
+
+    public String getMediaSourceBucket() {
+        String s = (mediaSource != null ? mediaSource : "").toLowerCase(java.util.Locale.US);
+        if (s.contains("apple")) return "applemusic";
+        if (s.contains("spotify")) return "spotify";
+        if (s.contains("chrome") || s.contains("edge") || s.contains("firefox") || s.contains("brave")
+            || s.contains("opera") || s.contains("arc") || s.contains("youtube")) return "browser";
+        return "other";
+    }
+
+    public String getMediaSourceShortLabel() {
+        String b = getMediaSourceBucket();
+        if ("applemusic".equals(b)) return "AM ";
+        if ("browser".equals(b)) return "YT ";
+        if ("spotify".equals(b)) return "SP ";
+        return "";
+    }
+
+    public float getLyricOffset() {
+        String b = getMediaSourceBucket();
+        String key = "lyric_offset_" + b;
+        if (prefs.contains(key)) return prefs.getFloat(key, "applemusic".equals(b) ? 2.75f : 0f);
+        if ("applemusic".equals(b) && prefs.contains("lyric_offset")) return prefs.getFloat("lyric_offset", 2.75f);
+        return "applemusic".equals(b) ? 2.75f : 0f;
+    }
+
+    public void setLyricOffset(float val) {
+        float clamped = Math.max(-5f, Math.min(6f, val));
+        String b = getMediaSourceBucket();
+        prefs.edit().putFloat("lyric_offset_" + b, clamped).apply();
     }
 
     public interface DiscoverCallback {
@@ -645,6 +686,9 @@ public final class SyncEngine {
                     prefs.edit().putString("note_text", noteText).apply();
                     notifyState("note");
                 }
+            } else if ("horoscope".equals(type)) {
+                JSONObject h = msg.optJSONObject("horoscope");
+                if (h != null) { applyHoroscope(h); notifyState("horoscope"); }
             } else if ("hb".equals(type)) {
                 notifyState("hb");
             } else if ("fetch_resp".equals(type)) {
@@ -704,6 +748,8 @@ public final class SyncEngine {
         if (m != null) applyMedia(m);
         JSONObject w = j.optJSONObject("weather");
         if (w != null) applyWeather(w);
+        JSONObject horo = j.optJSONObject("horoscope");
+        if (horo != null) applyHoroscope(horo);
         JSONObject f = j.optJSONObject("focus");
         if (f != null && !prefs.getBoolean("focus_pending", false)) applyFocus(f);
         if (j.has("note") && !prefs.getBoolean("note_pending", false)) {
@@ -776,6 +822,7 @@ public final class SyncEngine {
         mediaArtist = m.optString("artist", "");
         mediaAlbum = m.optString("album", "");
         mediaStatus = m.optString("status", "Stopped");
+        mediaSource = m.optString("source", "");
         mediaPosition = m.optDouble("position", 0);
         mediaDuration = m.optDouble("duration", 0);
         mediaSampleLocalMs = System.currentTimeMillis();
@@ -1284,5 +1331,118 @@ public final class SyncEngine {
 
     private static void sleepQuiet(long ms) {
         try { Thread.sleep(ms); } catch (InterruptedException ignored) {}
+    }
+
+    private void applyHoroscope(JSONObject h) {
+        if (h == null || !h.optBoolean("available", false)) return;
+        String s = h.optString("sign", "");
+        if (s.length() > 0) horoscopeSign = s;
+        horoscopeData = h;
+        prefs.edit()
+            .putString("horoscope_sign", horoscopeSign)
+            .putString("horoscope_json", h.toString())
+            .apply();
+    }
+
+    public void loadHoroscope(final String signInput, final boolean force, final DataCallback<JSONObject> cb) {
+        final String sign = (signInput != null && signInput.trim().length() > 0)
+            ? signInput.trim().toLowerCase(java.util.Locale.US)
+            : horoscopeSign;
+        if (!sign.equals(horoscopeSign)) {
+            horoscopeSign = sign;
+            prefs.edit().putString("horoscope_sign", sign).apply();
+        }
+        String todayKey = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+        if (!force && horoscopeData != null
+            && sign.equals(horoscopeData.optString("sign", ""))
+            && todayKey.equals(horoscopeData.optString("dateKey", ""))
+            && "live".equals(horoscopeData.optString("source", ""))) {
+            cb.onResult(horoscopeData);
+            return;
+        }
+        netExec.execute(new Runnable() {
+            @Override
+            public void run() {
+                JSONObject out = null;
+                try {
+                    if (isPaired() && getEffectiveHost().length() > 0) {
+                        String q = "/api/horoscope?sign=" + sign + (force ? "&refresh=1" : "");
+                        out = fetchJsonSmart(q);
+                        if (!"usb".equals(connModePref) && getEffectiveHost().length() > 0) {
+                            try {
+                                JSONObject body = new JSONObject();
+                                body.put("sign", sign);
+                                httpRequest("http://" + getEffectiveHost() + ":" + httpPort + "/api/horoscope", "POST", body.toString(), pairingKey);
+                            } catch (Exception ignored) {}
+                        } else {
+                            JSONObject pkt = new JSONObject();
+                            pkt.put("type", "horoscope_sign");
+                            pkt.put("id", msgSeq++);
+                            pkt.put("sign", sign);
+                            sendTcpLine(pkt);
+                        }
+                    }
+                } catch (Exception ignored) {}
+                if (out == null || !out.optBoolean("available", false)) {
+                    out = buildOfflineHoroscope(sign);
+                }
+                applyHoroscope(out);
+                final JSONObject finalOut = out;
+                main.post(new Runnable() { @Override public void run() { cb.onResult(finalOut); } });
+            }
+        });
+    }
+
+    public static JSONObject buildOfflineHoroscope(String sign) {
+        String[][] signs = {
+            {"aries", "Aries", "\u2648", "Mar 21 - Apr 19", "Fire", "Mars"},
+            {"taurus", "Taurus", "\u2649", "Apr 20 - May 20", "Earth", "Venus"},
+            {"gemini", "Gemini", "\u264A", "May 21 - Jun 20", "Air", "Mercury"},
+            {"cancer", "Cancer", "\u264B", "Jun 21 - Jul 22", "Water", "Moon"},
+            {"leo", "Leo", "\u264C", "Jul 23 - Aug 22", "Fire", "Sun"},
+            {"virgo", "Virgo", "\u264D", "Aug 23 - Sep 22", "Earth", "Mercury"},
+            {"libra", "Libra", "\u264E", "Sep 23 - Oct 22", "Air", "Venus"},
+            {"scorpio", "Scorpio", "\u264F", "Oct 23 - Nov 21", "Water", "Pluto"},
+            {"sagittarius", "Sagittarius", "\u2650", "Nov 22 - Dec 21", "Fire", "Jupiter"},
+            {"capricorn", "Capricorn", "\u2651", "Dec 22 - Jan 19", "Earth", "Saturn"},
+            {"aquarius", "Aquarius", "\u2652", "Jan 20 - Feb 18", "Air", "Uranus"},
+            {"pisces", "Pisces", "\u2653", "Feb 19 - Mar 20", "Water", "Neptune"}
+        };
+        String[] chosen = signs[0];
+        for (String[] s : signs) {
+            if (s[0].equalsIgnoreCase(sign)) { chosen = s; break; }
+        }
+        String todayKey = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+        String dateFmt = new java.text.SimpleDateFormat("EEEE, MMM d", java.util.Locale.US).format(new java.util.Date());
+        int seed = Math.abs((todayKey + "|" + chosen[0]).hashCode());
+        String[] colors = {"Midnight Blue", "Warm Amber", "Emerald", "Coral Rose", "Silver Mist", "Gold", "Violet", "Teal"};
+        String[] moods = {"Focused", "Radiant", "Calm", "Inspired", "Confident", "Curious", "Balanced", "Driven"};
+        String[] readings = {
+            "Clarity arrives early today when you focus on one priority instead of scattering attention. Short focused work blocks outperform marathon effort, and relaxing with music this evening restores easy confidence.",
+            "Steady momentum favors thoughtful conversations and wrapping up unfinished details. Trust calm observation before committing, and celebrate one concrete win before turning in tonight.",
+            "Your intuition is especially sharp right now. Organizing your workspace mid-day clears mental clutter and opens room for fresh creative ideas to flow naturally.",
+            "Warmth in personal exchanges softens tension and aligns shared plans. Keep an eye on pacing through the afternoon and protect a peaceful evening window."
+        };
+        JSONObject o = new JSONObject();
+        try {
+            o.put("available", true);
+            o.put("sign", chosen[0]);
+            o.put("name", chosen[1]);
+            o.put("symbol", chosen[2]);
+            o.put("dates", chosen[3]);
+            o.put("element", chosen[4]);
+            o.put("planet", chosen[5]);
+            o.put("dateKey", todayKey);
+            o.put("date", dateFmt);
+            o.put("horoscope", readings[seed % readings.length]);
+            o.put("love", 72 + (seed % 26));
+            o.put("career", 74 + ((seed / 7) % 25));
+            o.put("wellness", 73 + ((seed / 13) % 25));
+            o.put("luckyNumber", 1 + ((seed / 3) % 99));
+            o.put("luckyColor", colors[(seed / 5) % colors.length]);
+            o.put("mood", moods[(seed / 11) % moods.length]);
+            o.put("source", "daily-offline");
+        } catch (Exception ignored) {}
+        return o;
     }
 }
