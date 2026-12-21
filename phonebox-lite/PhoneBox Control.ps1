@@ -158,8 +158,11 @@ function Refresh-Ui {
         $toggleBtn.Text = 'Stop PhoneBox'
         $toggleBtn.BackColor = [System.Drawing.Color]::FromArgb(255, 69, 58)
         $toggleBtn.ForeColor = [System.Drawing.Color]::White
-        $urlText = if ($script:TabletUrl) { $script:TabletUrl } else { 'http://127.0.0.1:8780/' }
-        $pinText = if ($script:PairingCode) { "Pairing code: $($script:PairingCode)" } else { 'Open Setup Page to view pairing code' }
+        $ip = try {
+            (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -match '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' -and $_.InterfaceAlias -notmatch 'vEthernet|WSL|Loopback' } | Select-Object -First 1 -ExpandProperty IPAddress)
+        } catch { '' }
+        $urlText = if ($script:TabletUrl) { $script:TabletUrl } elseif ($ip) { "http://$($ip):8780/" } else { 'http://127.0.0.1:8780/' }
+        $pinText = if ($script:PairingCode) { "PIN: $($script:PairingCode) · Tap APK: $($urlText)download/PhoneBox.apk" } else { "Open Setup Page for PIN · $($urlText)download/PhoneBox.apk" }
         $infoLbl.Text = "Tablet: $urlText`r`n$pinText"
         $setupBtn.Enabled = $true
         $previewBtn.Enabled = $true
