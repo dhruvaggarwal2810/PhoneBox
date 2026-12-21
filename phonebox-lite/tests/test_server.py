@@ -12,7 +12,7 @@ import base64
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server import DashboardServer, WindowsStats, clean_track_query, parse_lrc
-from media import Media
+from media import Media, SHORTCUT_URLS
 from native_bridge import NativeBridge
 
 
@@ -388,14 +388,24 @@ class NativeStatsTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "Windows APIs")
     def test_music_agent_and_passive_peek(self):
         agent = Path(__file__).resolve().parents[1] / "music_agent.exe"
-        self.assertTrue(agent.exists(), "music_agent.exe missing")
-        proc = subprocess.Popen(
-            [str(agent)],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
+        ps_worker = Path(__file__).resolve().parents[1] / "music.ps1"
+        self.assertTrue(agent.exists() or ps_worker.exists(), "music worker missing")
+        try:
+            proc = subprocess.Popen(
+                [str(agent)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+        except OSError:
+            proc = subprocess.Popen(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(ps_worker)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
         try:
             proc.stdin.write(json.dumps({"action": "state"}) + "\n")
             proc.stdin.flush()
@@ -436,7 +446,7 @@ class HoroscopeAndYouTubeTests(unittest.TestCase):
 
     def test_youtube_topic_cleaning_and_daily_horoscope_api(self):
         self.assertEqual(clean_track_query("Shubh - Still Rollin (Full Audio)", "Shubh - Topic"), ("Still Rollin", "Shubh"))
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=4)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=8)
         headers = {"Content-Type": "application/json", "X-PhoneBox-Key": "a" * 64}
         with tempfile.TemporaryDirectory() as folder:
             self.server.photo_dir = Path(folder)
@@ -474,6 +484,52 @@ class HoroscopeAndYouTubeTests(unittest.TestCase):
                 self.assertTrue(bridge_fetch["ok"])
                 self.assertEqual(bridge_fetch["json"]["sign"], "virgo")
         conn.close()
+
+    def test_fallback_album_art_and_github_shortcut(self):
+        self.assertEqual(SHORTCUT_URLS.get("github"), "https://github.com/dhruvaggarwal2810")
+        self.assertGreaterEqual(len(SHORTCUT_URLS), 8)
+
+        fake_png = b"\x89PNG\r\n\x1a\nFAKE_ALBUM_ART"
+        fake_etag = "fb-1234567890"
+        with self.server.art_lock:
+            self.server.art_cache["Starboy|The Weeknd"] = (fake_png, "image/png", fake_etag)
+
+        class StubMedia:
+            def snapshot(self):
+                return {"available": True, "title": "Starboy", "artist": "The Weeknd", "album": "", "status": "Playing", "artwork": ""}
+            def peek_passive(self):
+                return self.snapshot()
+            def close(self):
+                pass
+
+        orig_media = self.server.media
+        self.server.media = StubMedia()
+        try:
+            enriched = self.server.enrich_media(self.server.media.snapshot(), strip_b64=True)
+            self.assertEqual(enriched["artId"], fake_etag)
+
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=4)
+            headers = {"X-PhoneBox-Key": "a" * 64}
+            conn.request("GET", "/api/lite", headers=headers)
+            r_lite = conn.getresponse()
+            lite_data = json.loads(r_lite.read().decode("utf-8"))
+            self.assertEqual(r_lite.status, 200)
+            self.assertEqual(lite_data["media"]["artId"], fake_etag)
+
+            conn.request("GET", "/api/media/art?id=" + fake_etag, headers=headers)
+            r_art = conn.getresponse()
+            art_bytes = r_art.read()
+            self.assertEqual(r_art.status, 200)
+            self.assertEqual(dict(r_art.getheaders()).get("Content-Type"), "image/png")
+            self.assertEqual(art_bytes, fake_png)
+
+            bridge_art = self.server.native_bridge._exec_fetch("/api/media/art") if self.server.native_bridge else None
+            if bridge_art is not None:
+                self.assertTrue(bridge_art["ok"])
+                self.assertEqual(base64.b64decode(bridge_art["b64"]), fake_png)
+            conn.close()
+        finally:
+            self.server.media = orig_media
 
 
 if __name__ == "__main__":

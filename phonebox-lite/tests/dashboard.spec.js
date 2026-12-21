@@ -243,10 +243,11 @@ test('12h clocks, Unsplash wallpapers, zero overflow on 1024x600 & 1024x500, and
   expect(pxCount).toBeGreaterThan(0);
   await slideUp(page);
   await page.locator('#nt-nav [data-nt="clock"]').click();
-  for (const fc of ['blush', 'modular', 'playful']) {
+  for (const fc of ['blush', 'modular', 'playful', 'kinetic', 'matrix']) {
     await page.locator(`#nt-face-picker [data-nt-face="${fc}"]`).click();
     await expect(page.locator(`#nt-${fc}`)).toHaveClass(/active/);
   }
+  await expect(page.locator('#nt-mat-sub')).toContainText('Dhruv Aggarwal');
   await page.locator('#nt-face-picker [data-nt-face="nightface"]').click();
   await expect(page.locator('#nt-nightface')).toHaveClass(/active/);
   const nfH = await page.locator('#nt-nf-time').evaluate(el => el.getBoundingClientRect().height);
@@ -325,4 +326,16 @@ test('YouTube lyrics stay at 0.00s offset, Horoscope screen switches signs, and 
   // Swipe right from Horoscope -> Music
   await page.mouse.move(220, 300); await page.mouse.down(); await page.mouse.move(760, 305); await page.mouse.up();
   await expect(page.locator('#nt-music')).toHaveClass(/active/);
+
+  // Motion canvases, GitHub shortcut in Apps & Settings
+  await slideUp(page);
+  await page.locator('#nt-nav [data-nt="apps"]').click();
+  await expect(page.locator('#nt-apps [data-nt-sc="github"]')).toBeVisible();
+  await expect(page.locator('#nt-apps-bg')).toBeVisible();
+  await slideUp(page);
+  await page.locator('#nt-nav [data-nt="focus"]').click();
+  await expect(page.locator('#nt-focus-orbit')).toBeVisible();
+  await slideUp(page);
+  await page.locator('#nt-nav [data-nt="settings"]').click();
+  await expect(page.locator('#nt-open-gh')).toBeVisible();
 });

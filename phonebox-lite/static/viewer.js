@@ -14,7 +14,7 @@
     var ntNoteDirty = false, ntNoteTimer, ntNoteSending = false, ntDraft = '', ntFocusDirty = false, ntFocusSending = false;
     var ntConnected = false, ntPollGeneration = 0, ntLastSlide = 0, ntPhoto = '', ntLastLyric = -2;
     var ntPlain = '', ntFollow = true, ntOffset = 0, ntLyricsRetry = 0, ntLyricsRequest = 0, ntFullLyrics = false;
-    var ntHoroSign = readStore('pbl-nt-horo-sign', 'aries'), ntHoroData = null, ntSlideOutTimer = null;
+    var ntHoroSign = readStore('pbl-nt-horo-sign', 'aries'), ntHoroData = null, ntSlideOutTimer = null, ntFocusOrbitTimer = null, ntMotionTimer = null;
     var ntLyricSize = readStore('pbl-nt-lsize', '27'), ntTheme = readStore('pbl-nt-theme', ''), ntLayout = readStore('pbl-nt-layout', 'desk');
     var ntDim = Number(readStore('pbl-nt-dim', '0')) || 0, ntWpUrl = readStore('pbl-nt-wp', ''), ntWpItems = [], ntWpCat = 'All';
     var ntPhotoOptions = { mode: 'auto', interval: 30, x: 50, y: 50, clock: 'top', shade: 15 };
@@ -202,8 +202,8 @@
     image.ontouchcancel = function () { started = null; };
 
     /* --- Native Tablet Mode (ES5 Local Engine) --- */
-    var CLOCK_FACES = ['orange', 'green', 'hub', 'minimal', 'cal', 'liquid', 'sky', 'world', 'blush', 'modular', 'playful', 'nightface', 'nightglass', 'nightcurve'];
-    var ALL_PAGES = ['orange', 'green', 'hub', 'minimal', 'cal', 'liquid', 'sky', 'world', 'blush', 'modular', 'playful', 'nightface', 'nightglass', 'nightcurve', 'apps', 'home', 'photos', 'music', 'horoscope', 'robot', 'focus', 'notes', 'settings'];
+    var CLOCK_FACES = ['orange', 'green', 'hub', 'minimal', 'cal', 'liquid', 'sky', 'world', 'blush', 'modular', 'playful', 'nightface', 'nightglass', 'nightcurve', 'kinetic', 'matrix'];
+    var ALL_PAGES = ['orange', 'green', 'hub', 'minimal', 'cal', 'liquid', 'sky', 'world', 'blush', 'modular', 'playful', 'nightface', 'nightglass', 'nightcurve', 'kinetic', 'matrix', 'apps', 'home', 'photos', 'music', 'horoscope', 'robot', 'focus', 'notes', 'settings'];
     var NAV_ORDER = ['home', 'clock', 'photos', 'music', 'horoscope', 'robot', 'apps', 'focus', 'notes', 'settings'];
     var ZODIAC_LIST = [
         { id: 'aries', name: 'Aries', sym: '\u2648', dates: 'Mar 21 - Apr 19' },
@@ -629,6 +629,143 @@
         ntRobotTimer = window.setInterval(drawNtRobotFrame, 45);
         drawNtRobotFrame();
     }
+    function drawNtFocusOrbit() {
+        var c = el('nt-focus-orbit');
+        if (!c || ntPage !== 'focus') { return; }
+        var pw = c.clientWidth || 1024, ph = c.clientHeight || 600;
+        if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
+        var ctx = c.getContext('2d');
+        if (!ctx) { return; }
+        ctx.clearRect(0, 0, pw, ph);
+        var t = new Date().getTime() * (ntFocus.end ? 0.0021 : 0.0011);
+        var cx = pw * 0.5, cy = ph * 0.45, baseR = Math.min(pw, ph) * 0.31;
+        var cols = ['#5ef7c5', '#52d8dd', '#4cf19e', '#45dfb5', '#6bffcd'];
+        var i;
+        for (i = 0; i < 10; i++) {
+            var ang = t + i * (Math.PI * 2 / 10);
+            var wv = 0.5 + 0.5 * Math.sin(t * 1.6 + i * 0.85);
+            var orbitR = baseR * (0.86 + 0.14 * Math.sin(t * 0.9 + i));
+            var bx = cx + Math.cos(ang) * orbitR;
+            var by = cy + Math.sin(ang) * orbitR * 0.88;
+            var rx = (12 + 16 * wv) * (pw / 1024);
+            var ry = rx * (0.82 + 0.28 * Math.cos(ang * 2));
+            ctx.save();
+            ctx.globalAlpha = 0.18 + 0.48 * wv;
+            ctx.fillStyle = cols[i % cols.length];
+            rOval(ctx, bx, by, rx, ry, ang + 0.45);
+            ctx.fill();
+            ctx.restore();
+        }
+        for (i = 0; i < 6; i++) {
+            var da = -t * 0.65 + i * (Math.PI * 2 / 6);
+            var sp = ((t * 0.32 + i * 0.19) % 1 + 1) % 1;
+            var dr = baseR * (1.1 + 0.6 * sp);
+            ctx.save();
+            ctx.globalAlpha = 0.48 * (1 - sp);
+            ctx.fillStyle = i % 2 === 0 ? '#5ef7c5' : '#52d8dd';
+            ctx.beginPath();
+            ctx.arc(cx + Math.cos(da) * dr, cy + Math.sin(da) * dr * 0.85, Math.max(4, (19 - 13 * sp) * (pw / 1024)), 0, Math.PI * 2, false);
+            ctx.fill();
+            ctx.restore();
+        }
+    }
+    function stopNtFocusOrbit() { window.clearInterval(ntFocusOrbitTimer); ntFocusOrbitTimer = null; }
+    function startNtFocusOrbit() {
+        stopNtFocusOrbit();
+        ntFocusOrbitTimer = window.setInterval(drawNtFocusOrbit, 55);
+        drawNtFocusOrbit();
+    }
+    function stopNtMotion() { window.clearInterval(ntMotionTimer); ntMotionTimer = null; }
+    function drawNtMotionFrame() {
+        var map = {
+            minimal: 'nt-minimal-bg', liquid: 'nt-liquid-bg', kinetic: 'nt-kinetic-bg',
+            matrix: 'nt-matrix-bg', home: 'nt-home-bg', music: 'nt-music-bg',
+            apps: 'nt-apps-bg', horoscope: 'nt-horo-bg'
+        };
+        var cid = map[ntPage]; if (!cid) { return; }
+        var c = el(cid); if (!c) { return; }
+        var pw = c.clientWidth || 1024, ph = c.clientHeight || 600;
+        if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
+        var ctx = c.getContext('2d'); if (!ctx) { return; }
+        ctx.clearRect(0, 0, pw, ph);
+        var t = new Date().getTime() * 0.0014;
+        var i, r, col;
+        if (ntPage === 'liquid' || ntPage === 'home') {
+            var cols = 8, cw = pw / cols, wx = (0.5 + 0.45 * Math.sin(t * 0.65)) * pw;
+            var pal = ['#0c1966', '#1d39ba', '#3556de', '#576bf0', '#8874ff', '#b593ff', '#d4b8ff', '#9b86f5'];
+            for (i = 0; i < cols; i++) {
+                var x0 = i * cw, lum = Math.max(0, 1 - Math.abs((x0 + cw * 0.5) - wx) / (pw * 0.55));
+                ctx.fillStyle = pal[i % pal.length];
+                ctx.globalAlpha = ntPage === 'home' ? (0.04 + 0.08 * lum) : (0.48 + 0.25 * lum);
+                ctx.fillRect(x0, 0, cw - 1, ph);
+                ctx.fillStyle = '#ffffff';
+                ctx.globalAlpha = ntPage === 'home' ? (0.05 + 0.06 * lum) : (0.14 + 0.18 * lum);
+                ctx.fillRect(x0, 0, 1.5, ph);
+            }
+            ctx.globalAlpha = 1;
+        } else if (ntPage === 'kinetic') {
+            var kCols = 5, kw = pw / kCols;
+            var kPal = [['#1d84df', '#6ac0ff'], ['#0b2a4f', '#3596ee'], ['#d6eaff', '#3b9bf4'], ['#1b7dd8', '#07162a'], ['#54aff8', '#dff1ff']];
+            for (i = 0; i < kCols; i++) {
+                var sh = ph * 0.22 * Math.sin(t * 0.95 + i * 1.15);
+                var g = ctx.createLinearGradient(0, sh - ph * 0.25, 0, ph + sh + ph * 0.25);
+                g.addColorStop(0, kPal[i][0]); g.addColorStop(1, kPal[i][1]);
+                ctx.fillStyle = g;
+                ctx.fillRect(i * kw, 0, kw + 1, ph);
+            }
+        } else if (ntPage === 'minimal') {
+            var pt = ((new Date().getTime() * 0.00055) % 1 + 1) % 1, maxR = Math.max(pw, ph) * 0.56;
+            for (r = 0; r < 4; r++) {
+                var phs = (pt + r * 0.25) % 1;
+                ctx.strokeStyle = '#7ae0ff';
+                ctx.globalAlpha = Math.max(0, 0.3 * (1 - phs));
+                ctx.lineWidth = Math.max(2, 9 * phs);
+                ctx.beginPath(); ctx.arc(pw * 0.5, ph * 0.5, maxR * (0.18 + 0.82 * phs), 0, Math.PI * 2, false); ctx.stroke();
+            }
+            ctx.globalAlpha = 1;
+        } else if (ntPage === 'music') {
+            var gx = 16, gy = 9, sx = pw / (gx + 1), sy = ph / (gy + 1);
+            var spd = ntMedia.status === 'Playing' ? 1.8 : 0.6;
+            for (r = 1; r <= gy; r++) {
+                for (col = 1; col <= gx; col++) {
+                    var wv = 0.5 + 0.5 * Math.sin(t * spd + col * 0.45 - r * 0.55);
+                    ctx.fillStyle = wv > 0.62 ? '#c4b5fd' : '#5ef7c5';
+                    ctx.globalAlpha = 0.07 + 0.18 * wv;
+                    ctx.beginPath(); ctx.arc(col * sx, r * sy, 1.5 + 3.4 * wv, 0, Math.PI * 2, false); ctx.fill();
+                }
+            }
+            ctx.globalAlpha = 1;
+        } else if (ntPage === 'matrix' || ntPage === 'apps') {
+            var mx = 6, my = 4, dx = pw / (mx + 1), dy = ph / (my + 1);
+            for (r = 1; r <= my; r++) {
+                for (col = 1; col <= mx; col++) {
+                    var px = col * dx, py = r * dy, pls = 0.5 + 0.5 * Math.sin(t + col * 0.7 + r * 0.9);
+                    var sz = (ntPage === 'matrix' ? 4 : 2.8) + 2 * pls;
+                    ctx.save(); ctx.translate(px, py); ctx.rotate(Math.PI / 4);
+                    ctx.fillStyle = ntPage === 'matrix' ? '#ffffff' : '#5ce1e6';
+                    ctx.globalAlpha = (ntPage === 'matrix' ? 0.25 : 0.12) + 0.42 * pls;
+                    ctx.fillRect(-sz, -sz, sz * 2, sz * 2);
+                    ctx.restore();
+                }
+            }
+            ctx.globalAlpha = 1;
+        } else if (ntPage === 'horoscope') {
+            for (i = 0; i < 16; i++) {
+                var hx = ((i * 197 + 43) % 100) / 100 * pw, hy = ((i * 131 + 19) % 100) / 100 * ph;
+                ctx.fillStyle = i % 3 === 0 ? '#ffd584' : '#c7a4ff';
+                ctx.globalAlpha = 0.2 + 0.5 * (0.5 + 0.5 * Math.sin(t * 1.6 + i * 1.2));
+                ctx.beginPath(); ctx.arc(hx, hy, i % 4 === 0 ? 2.6 : 1.5, 0, Math.PI * 2, false); ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+        }
+    }
+    function startNtMotion() {
+        stopNtMotion();
+        var map = { minimal: 1, liquid: 1, kinetic: 1, matrix: 1, home: 1, music: 1, apps: 1, horoscope: 1 };
+        if (!map[ntPage]) { return; }
+        drawNtMotionFrame();
+        ntMotionTimer = window.setInterval(drawNtMotionFrame, 75);
+    }
     function showNt(name, publish, slideDir) {
         if (name === 'clock') { name = ntFace; }
         if (isClockPage(name)) { ntFace = name; saveStore('pbl-nt-face', name); }
@@ -673,6 +810,8 @@
         if (name === 'settings') { renderNtSettings(); }
         if (name === 'home') { ntLastHomeKey = ''; renderNtHomeLayout(); fitNtPhotos(); }
         if (name === 'robot') { startNtRobot(); } else { stopNtRobot(); }
+        if (name === 'focus') { startNtFocusOrbit(); } else { stopNtFocusOrbit(); }
+        startNtMotion();
         updateMusicLiveTimer();
         if (publish) {
             ntManualAt = new Date().getTime();
@@ -1057,14 +1196,18 @@
             text('nt-hub-dow', daysShort[d.getDay()]); text('nt-hub-mon', mons[d.getMonth()]); text('nt-hub-day', String(d.getDate()));
             text('nt-o-h', is24Hour() ? pad2(h) : String(h12num)); text('nt-o-m', ':' + pad2(m)); text('nt-o-ampm', is24Hour() ? '' : apStr);
             text('nt-liq-h', is24Hour() ? pad2(h) : String(h12num)); text('nt-liq-m', pad2(m)); text('nt-liq-ap', is24Hour() ? '' : apStr);
+            text('nt-kin-h', is24Hour() ? pad2(h) : String(h12num)); text('nt-kin-m', pad2(m));
             var clkCompact = (is24Hour() ? pad2(h) : String(h12num)) + ':' + pad2(m);
             text('nt-h-time', selClk);
             text('nt-p-time', selClk); text('nt-min-time', selClk); text('nt-cal-time', selClk); text('nt-sky-time', selClk); text('nt-nf-time', clkCompact);
             text('nt-ng-time', clkCompact); text('nt-ng-ap', is24Hour() ? '24H' : apStr);
             text('nt-nc-arc-time', clkCompact); text('nt-nc-ap', is24Hour() ? 'NIGHT · 24H' : ('NIGHT · ' + apStr));
+            text('nt-mat-time', selClk);
             var daysLong = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
             var dateFull = daysShort[d.getDay()] + ', ' + mons[d.getMonth()] + ' ' + d.getDate();
-            text('nt-min-sub', dateFull); text('nt-nf-date', (is24Hour() ? '24H' : apStr) + ' \u00B7 ' + dateFull); text('nt-ng-date', dateFull);
+            text('nt-min-sub', dateFull); text('nt-kin-sub', (is24Hour() ? '24H' : apStr) + ' \u00B7 ' + dateFull);
+            text('nt-mat-sub', dateFull + ' \u00B7 \u00A9 2026 Dhruv Aggarwal');
+            text('nt-nf-date', (is24Hour() ? '24H' : apStr) + ' \u00B7 ' + dateFull); text('nt-ng-date', dateFull);
             text('nt-nc-arc-top', dateFull.toUpperCase());
             text('nt-mod-time', selClk); text('nt-mod-date', dateFull);
             text('nt-pf-day', daysLong[d.getDay()]); text('nt-pf-date', String(d.getDate())); text('nt-pf-time', selClk);
@@ -1181,7 +1324,10 @@
                     text('nt-h-play', playGlyph); text('nt-m-play', playGlyph); text('nt-mf-play', playGlyph);
                     var artUrl = ntMedia.artId ? '/api/media/art?id=' + ntMedia.artId : '';
                     el('nt-h-art').style.display = el('nt-m-art').style.display = artUrl ? 'block' : 'none';
-                    if (artUrl && el('nt-h-art').getAttribute('src') !== artUrl) { el('nt-h-art').src = el('nt-m-art').src = artUrl; }
+                    if (artUrl && el('nt-h-art').getAttribute('data-art') !== artUrl) {
+                        el('nt-h-art').setAttribute('data-art', artUrl);
+                        el('nt-h-art').src = el('nt-m-art').src = artUrl;
+                    }
                     el('nt-art-placeholder').style.display = artUrl ? 'none' : 'block';
                     el('nt-h-play').disabled = el('nt-m-play').disabled = el('nt-mf-play').disabled = !ntMedia.available || ntMedia.canToggle === false;
                     el('nt-m-prev').disabled = !ntMedia.available || ntMedia.canPrevious === false;
@@ -1311,7 +1457,8 @@
             '<button class="nt-sbtn" id="st-viz">Ambient Visualizer: ' + (ntVizOn ? 'On' : 'Off') + '</button>' +
             '<button class="nt-sbtn" id="st-mode">Switch to Desktop Mode</button></div>' +
             '<div class="nt-scard"><h3>Tablet Browser Storage &amp; Cache</h3><p style="margin:0 0 8px;font-size:13px">Used in localStorage: <b>' + store.kb + ' KB</b> (' + store.lyrCount + ' cached lyric tracks). Personal notes, timers &amp; pairing stay safe.</p>' +
-            '<button class="nt-sbtn" id="st-clearcache">Clear temporary lyrics cache</button></div>';
+            '<button class="nt-sbtn" id="st-clearcache">Clear temporary lyrics cache</button> ' +
+            '<button class="nt-sbtn" id="nt-open-gh" style="background:#0d1117;border:1px solid rgba(255,255,255,.22)">GitHub: @dhruvaggarwal2810</button></div>';
         el('nt-settings-body').innerHTML = html;
         var sb = el('nt-settings-body').querySelectorAll('[data-st]');
         for (var a = 0; a < sb.length; a++) { sb[a].onclick = function () { ntTheme = this.getAttribute('data-st'); saveStore('pbl-nt-theme', ntTheme); applyPaneClasses(); renderNtSettings(); }; }
@@ -1328,6 +1475,12 @@
             } catch (ignore) {}
             renderNtSettings(); ntToast('Temporary cache cleared');
         };
+        if (el('nt-open-gh')) {
+            el('nt-open-gh').onclick = function () {
+                ntControl({ kind: 'shortcut', id: 'github' });
+                try { window.open('https://github.com/dhruvaggarwal2810', '_blank'); } catch (ignore) {}
+            };
+        }
     }
 
     function renderNtTodos() {
@@ -1393,6 +1546,11 @@
     var faceButtons = el('nt-face-picker').getElementsByTagName('button');
     el('nt-p-img').onload = el('nt-p-foreground').onload = el('nt-h-photo').onload = function () { ntLastPhotoFitKey = ''; fitNtPhotos(); };
     el('nt-m-art').onload = tintMusicFromArt;
+    el('nt-m-art').onerror = el('nt-h-art').onerror = function () {
+        el('nt-h-art').removeAttribute('data-art');
+        el('nt-m-art').style.display = el('nt-h-art').style.display = 'none';
+        el('nt-art-placeholder').style.display = 'block';
+    };
     for (var fi = 0; fi < faceButtons.length; fi++) { faceButtons[fi].onclick = function () { showNt(this.getAttribute('data-nt-face'), true); }; }
 
     function isHorizontalStripTarget(tgt) {

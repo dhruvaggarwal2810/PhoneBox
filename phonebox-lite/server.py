@@ -318,7 +318,7 @@ def fetch_daily_horoscope(sign):
     headers = {"User-Agent": "PhoneBoxLite/1.0"}
     url = "https://horoscope-app-api.vercel.app/api/v1/get-horoscope/daily?" + urlencode({"sign": sign, "day": "TODAY"})
     try:
-        with urlopen(Request(url, headers=headers), timeout=7) as resp:
+        with urlopen(Request(url, headers=headers), timeout=2.5) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
         data = raw.get("data") if isinstance(raw, dict) else None
         text = str((data or {}).get("horoscope") or (data or {}).get("horoscope_data") or "").strip()
@@ -600,6 +600,10 @@ class DashboardServer(ThreadingHTTPServer):
         self.lyrics_cache = {}
         self.lyrics_misses = {}
         self.lyrics_lock = threading.Lock()
+        self.art_cache = {}
+        self.art_misses = {}
+        self.art_fetching = set()
+        self.art_lock = threading.Lock()
         self._file_cache = {}
         self._file_cache_lock = threading.Lock()
         self.photo_dir = ROOT / ".local"
@@ -691,6 +695,99 @@ class DashboardServer(ThreadingHTTPServer):
                         self.lyrics_misses.clear()
                     self.lyrics_misses[cache_key] = time.monotonic()
         return dict(cached, key=cache_key)
+
+    def _fetch_fallback_art_worker(self, key, title, artist, album):
+        try:
+            track, author = clean_track_query(title, artist)
+            q = ((track + " " + author).strip() or (title + " " + artist).strip())[:120]
+            headers = {"User-Agent": "PhoneBoxLite/1.0"}
+            art_bytes, art_ctype = None, "image/jpeg"
+            if q:
+                # 1. iTunes Search API (reliable 600x600 official cover art)
+                try:
+                    u = "https://itunes.apple.com/search?" + urlencode({"term": q, "media": "music", "entity": "song", "limit": 3})
+                    with urlopen(Request(u, headers=headers), timeout=5) as resp:
+                        it = json.loads(resp.read().decode("utf-8"))
+                    for r in (it.get("results") or []):
+                        a_url = str(r.get("artworkUrl100") or "").replace("100x100bb", "600x600bb")
+                        if a_url.startswith("http"):
+                            with urlopen(Request(a_url, headers=headers), timeout=5) as ir:
+                                data = ir.read(1500000)
+                            if len(data) > 512:
+                                art_bytes = data
+                                art_ctype = "image/png" if data.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
+                                break
+                except Exception:
+                    pass
+                # 2. Deezer Search API fallback if iTunes returned empty
+                if not art_bytes:
+                    try:
+                        u = "https://api.deezer.com/search?" + urlencode({"q": q, "limit": 3})
+                        with urlopen(Request(u, headers=headers), timeout=5) as resp:
+                            dz = json.loads(resp.read().decode("utf-8"))
+                        for r in (dz.get("data") or []):
+                            alb = r.get("album") or {}
+                            a_url = str(alb.get("cover_big") or alb.get("cover_medium") or "")
+                            if a_url.startswith("http"):
+                                with urlopen(Request(a_url, headers=headers), timeout=5) as ir:
+                                    data = ir.read(1500000)
+                                if len(data) > 512:
+                                    art_bytes = data
+                                    art_ctype = "image/png" if data.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
+                                    break
+                    except Exception:
+                        pass
+            with self.art_lock:
+                if art_bytes:
+                    if len(self.art_cache) >= 48:
+                        self.art_cache.clear()
+                    etag = "fb-" + hashlib.sha256(art_bytes).hexdigest()[:10]
+                    self.art_cache[key] = (art_bytes, art_ctype, etag)
+                    self.art_misses.pop(key, None)
+                else:
+                    if len(self.art_misses) >= 64:
+                        self.art_misses.clear()
+                    self.art_misses[key] = time.monotonic()
+        finally:
+            with self.art_lock:
+                self.art_fetching.discard(key)
+
+    def get_fallback_art_cached(self, title, artist, album="", trigger_fetch=True):
+        title_s = (title or "").strip()
+        if not title_s or title_s == "Nothing playing":
+            return None
+        key = title_s + "|" + (artist or "").strip()
+        now_m = time.monotonic()
+        with self.art_lock:
+            hit = self.art_cache.get(key)
+            if hit:
+                return hit
+            missed_at = self.art_misses.get(key, 0.0)
+            if now_m - missed_at < 180.0 or key in self.art_fetching:
+                return None
+            if trigger_fetch:
+                self.art_fetching.add(key)
+                threading.Thread(target=self._fetch_fallback_art_worker, args=(key, title_s, artist or "", album or ""), daemon=True).start()
+        return None
+
+    def enrich_media(self, raw_media, strip_b64=True):
+        media = dict(raw_media) if raw_media else {"available": False}
+        art = media.pop("artwork", "") if strip_b64 else (media.get("artwork") or "")
+        if isinstance(art, str) and art.startswith("data:image/"):
+            art_id = hashlib.sha256((media.get("title", "") + "|" + media.get("artist", "") + "|" + art[:192]).encode("utf-8", "replace")).hexdigest()[:12]
+            if strip_b64:
+                media["artId"] = art_id
+            else:
+                media["artwork"] = "/api/media/art?id=" + art_id
+        elif media.get("available"):
+            fb = self.get_fallback_art_cached(media.get("title", ""), media.get("artist", ""), media.get("album", ""), trigger_fetch=True)
+            if fb:
+                art_id = fb[2]
+                if strip_b64:
+                    media["artId"] = art_id
+                else:
+                    media["artwork"] = "/api/media/art?id=" + art_id
+        return media
 
     def _mtime_ns(self, path):
         try:
@@ -1105,14 +1202,18 @@ class Handler(BaseHTTPRequestHandler):
                 return
             media = self.server.media.snapshot() if self.server.media else {}
             art = media.get("artwork") or ""
-            if not art.startswith("data:image/"):
-                self.reply(404, {"error": "No artwork"})
+            if isinstance(art, str) and art.startswith("data:image/"):
+                head, b64 = art.split(",", 1)
+                ctype = "image/png" if "png" in head else "image/jpeg"
+                raw = base64.b64decode(b64)
+                etag = hashlib.sha256(raw).hexdigest()[:16]
+                self.reply_cached(raw, ctype, etag)
                 return
-            head, b64 = art.split(",", 1)
-            ctype = "image/png" if "png" in head else "image/jpeg"
-            raw = base64.b64decode(b64)
-            etag = hashlib.sha256(raw).hexdigest()[:16]
-            self.reply_cached(raw, ctype, etag)
+            fb = self.server.get_fallback_art_cached(media.get("title", ""), media.get("artist", ""), media.get("album", ""), trigger_fetch=False)
+            if fb:
+                self.reply_cached(fb[0], fb[1], fb[2])
+                return
+            self.reply(404, {"error": "No artwork"})
             return
         if path in ("/health", "/setup"):
             if not ipaddress.ip_address(self.client_address[0]).is_loopback:
@@ -1149,12 +1250,7 @@ class Handler(BaseHTTPRequestHandler):
                 state = self.server.state
                 if state:
                     state = dict(state, ageMs=max(0, int(time.time() * 1000) - state["at"]))
-                    media = dict(self.server.media.snapshot()) if self.server.media else {"available": False}
-                    art = media.get("artwork") or ""
-                    if art.startswith("data:image/"):
-                        art_id = hashlib.sha256((media.get("title", "") + "|" + media.get("artist", "")).encode("utf-8", "replace")).hexdigest()[:12]
-                        media["artwork"] = "/api/media/art?id=" + art_id
-                    state["media"] = media
+                    state["media"] = self.server.enrich_media(self.server.media.snapshot() if self.server.media else None, strip_b64=False)
                     state["focus"] = self.server.read_focus()
                     state["displayView"] = self.server.display_view
                     state["note"] = self.server.read_notes()
@@ -1175,10 +1271,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.touch_client()
             with self.server.state_lock:
                 state = dict(self.server.state) if self.server.state else {"host": socket.gethostname(), "at": int(time.time() * 1000)}
-            media = dict(self.server.media.snapshot()) if self.server.media else {"available": False}
-            art = media.pop("artwork", "")
-            if isinstance(art, str) and art.startswith("data:image/"):
-                media["artId"] = hashlib.sha256((media.get("title", "") + "|" + media.get("artist", "") + "|" + art[:192]).encode("utf-8", "replace")).hexdigest()[:12]
+            media = self.server.enrich_media(self.server.media.snapshot() if self.server.media else None, strip_b64=True)
             state["ageMs"] = max(0, int(time.time() * 1000) - state.get("at", int(time.time() * 1000)))
             state["media"] = media
             state["weather"] = self.server.current_weather()

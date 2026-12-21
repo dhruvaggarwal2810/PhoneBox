@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -101,6 +105,37 @@ internal static class Program {
         return cur;
     }
 
+    private static string NormalizeThumbDataUrl(byte[] raw) {
+        if (raw == null || raw.Length < 64) return "";
+        bool isPng = (raw[0] == 137 && raw[1] == 80 && raw[2] == 78 && raw[3] == 71);
+        bool isJpg = (raw[0] == 255 && raw[1] == 216);
+        if ((isPng || isJpg) && raw.Length <= 262144) {
+            return "data:" + (isPng ? "image/png" : "image/jpeg") + ";base64," + Convert.ToBase64String(raw);
+        }
+        try {
+            using (var msIn = new MemoryStream(raw))
+            using (var src = Image.FromStream(msIn, false, true)) {
+                int maxSide = Math.Max(1, Math.Max(src.Width, src.Height));
+                int outW = src.Width > 420 || src.Height > 420 ? Math.Max(1, (int)Math.Round(src.Width * 420.0 / maxSide)) : src.Width;
+                int outH = src.Width > 420 || src.Height > 420 ? Math.Max(1, (int)Math.Round(src.Height * 420.0 / maxSide)) : src.Height;
+                using (var dst = new Bitmap(outW, outH))
+                using (var g = Graphics.FromImage(dst)) {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(src, 0, 0, outW, outH);
+                    using (var msOut = new MemoryStream()) {
+                        dst.Save(msOut, ImageFormat.Jpeg);
+                        return "data:image/jpeg;base64," + Convert.ToBase64String(msOut.ToArray());
+                    }
+                }
+            }
+        } catch {
+            if (isPng || isJpg) {
+                return "data:" + (isPng ? "image/png" : "image/jpeg") + ";base64," + Convert.ToBase64String(raw);
+            }
+            return "";
+        }
+    }
+
     [STAThread]
     private static void Main() {
         Console.InputEncoding = new UTF8Encoding(false);
@@ -161,26 +196,28 @@ internal static class Program {
                         cachedArtKey = nextKey; cachedArtwork = ""; artRetries = 0;
                     }
 
-                    if (cachedArtwork.Length == 0 && cachedArtKey.Length > 0 && artRetries < 5) {
+                    if (cachedArtwork.Length == 0 && cachedArtKey.Length > 0 && artRetries < 40) {
                         artRetries++;
-                        try {
-                            if (props.Thumbnail != null) {
-                                using (var rStream = AwaitOp(props.Thumbnail.OpenReadAsync())) {
-                                    ulong sz = rStream.Size;
-                                    if (sz > 64 && sz <= 2097152) {
-                                        using (var reader = new DataReader(rStream.GetInputStreamAt(0))) {
-                                            uint loaded = AwaitOp(reader.LoadAsync((uint)sz));
-                                            if (loaded > 64) {
-                                                byte[] bytes = new byte[loaded];
-                                                reader.ReadBytes(bytes);
-                                                string mime = (bytes[0] == 137 && bytes[1] == 80) ? "image/png" : "image/jpeg";
-                                                cachedArtwork = "data:" + mime + ";base64," + Convert.ToBase64String(bytes);
+                        if (artRetries <= 12 || (artRetries % 3 == 0)) {
+                            try {
+                                if (props.Thumbnail != null) {
+                                    using (var rStream = AwaitOp(props.Thumbnail.OpenReadAsync())) {
+                                        ulong sz = rStream.Size;
+                                        if (sz > 64 && sz <= 6291456) {
+                                            using (var reader = new DataReader(rStream.GetInputStreamAt(0))) {
+                                                uint loaded = AwaitOp(reader.LoadAsync((uint)sz));
+                                                if (loaded > 64) {
+                                                    byte[] bytes = new byte[loaded];
+                                                    reader.ReadBytes(bytes);
+                                                    string dataUrl = NormalizeThumbDataUrl(bytes);
+                                                    if (dataUrl.Length > 0) cachedArtwork = dataUrl;
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            }
-                        } catch { }
+                            } catch { }
+                        }
                     }
 
                     var tl = session.GetTimelineProperties();

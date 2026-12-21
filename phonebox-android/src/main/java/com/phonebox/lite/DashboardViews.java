@@ -582,12 +582,234 @@ public final class DashboardViews {
         }
     }
 
+    /** Bioluminescent mint-aqua orbital droplet & breathing ring animation inspired by user reference. */
+    private static final class MintOrbitView extends View {
+        private final SyncEngine sync;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Handler h = new Handler(Looper.getMainLooper());
+        private final RectF ov = new RectF();
+        private boolean active = false;
+        private boolean intense = false;
+
+        private final Runnable frame = new Runnable() {
+            @Override public void run() {
+                if (!active || "eco".equals(sync.getPerfMode())) return;
+                invalidate();
+                h.postDelayed(this, 48L);
+            }
+        };
+
+        public MintOrbitView(Context ctx, SyncEngine sync) {
+            super(ctx);
+            this.sync = sync;
+        }
+
+        public void setActive(boolean on) {
+            this.active = on;
+            h.removeCallbacks(frame);
+            invalidate();
+            if (on && !"eco".equals(sync.getPerfMode())) h.postDelayed(frame, 48L);
+        }
+
+        public void setIntense(boolean intense) {
+            this.intense = intense;
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            setActive(false);
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth(), hPx = getHeight();
+            if (w <= 0 || hPx <= 0) return;
+            c.drawColor(Color.parseColor("#040B07"));
+            double t = "eco".equals(sync.getPerfMode()) ? 0.65 : (System.currentTimeMillis() * (intense ? 0.0022 : 0.0012));
+            float cx = w * 0.5f, cy = hPx * 0.44f;
+            float baseR = Math.min(w, hPx) * 0.31f;
+
+            // Soft obsidian-emerald core aura
+            p.setColor(Color.argb(42, 48, 224, 156));
+            c.drawCircle(cx, cy, baseR * 1.42f, p);
+
+            // 10 main bioluminescent mint-aqua orbiting blobs (exact aesthetic from reference)
+            int[] cols = {
+                Color.parseColor("#5EF7C5"), Color.parseColor("#52D8DD"), Color.parseColor("#4CF19E"),
+                Color.parseColor("#45DFB5"), Color.parseColor("#6BFFCD"), Color.parseColor("#49D4C9")
+            };
+            for (int i = 0; i < 10; i++) {
+                double ang = t + i * (Math.PI * 2.0 / 10.0);
+                double wave = 0.5 + 0.5 * Math.sin(t * 1.7 + i * 0.85);
+                float orbitR = baseR * (0.86f + 0.14f * (float) Math.sin(t * 0.9 + i));
+                float bx = cx + (float) Math.cos(ang) * orbitR;
+                float by = cy + (float) Math.sin(ang) * orbitR * 0.88f;
+                float rx = (12f + 16f * (float) wave) * (w / 1024f);
+                float ry = rx * (0.82f + 0.28f * (float) Math.cos(ang * 2.0));
+                p.setColor(cols[i % cols.length]);
+                p.setAlpha(45 + Math.round(135f * (float) wave));
+                ov.set(bx - rx, by - ry, bx + rx, by + ry);
+                c.save();
+                c.rotate((float) Math.toDegrees(ang) + 25f, bx, by);
+                c.drawOval(ov, p);
+                c.restore();
+            }
+
+            // 6 drifting satellite outer droplets
+            for (int d = 0; d < 6; d++) {
+                double ang = -t * 0.65 + d * (Math.PI * 2.0 / 6.0);
+                float spread = (float) ((t * 0.35 + d * 0.19) % 1.0);
+                float sr = baseR * (1.10f + 0.62f * spread);
+                float sx = cx + (float) Math.cos(ang) * sr;
+                float sy = cy + (float) Math.sin(ang) * sr * 0.85f;
+                float rad = Math.max(4f, (20f - 14f * spread) * (w / 1024f));
+                p.setColor(Color.parseColor(d % 2 == 0 ? "#5EF7C5" : "#52D8DD"));
+                p.setAlpha(Math.round(125f * (1f - spread)));
+                c.drawCircle(sx, sy, rad, p);
+            }
+            p.setAlpha(255);
+        }
+    }
+
+    /** Unified lightweight motion-graphics layer for Music, Horoscope, Home, and Apps. */
+    private static final class AmbientGlowView extends View {
+        public static final int MODE_HALO = 0;
+        public static final int MODE_COSMIC = 1;
+        public static final int MODE_REEDED = 2;
+        public static final int MODE_RESONANCE = 3;
+        public static final int MODE_MATRIX = 4;
+
+        private final SyncEngine sync;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Handler h = new Handler(Looper.getMainLooper());
+        private final int mode;
+        private int accentColor = Color.parseColor("#5EF7C5");
+        private boolean active = false;
+
+        private final Runnable frame = new Runnable() {
+            @Override public void run() {
+                if (!active || "eco".equals(sync.getPerfMode())) return;
+                invalidate();
+                long interval = (mode == MODE_COSMIC) ? 120L : (mode == MODE_HALO ? 80L : 65L);
+                h.postDelayed(this, interval);
+            }
+        };
+
+        public AmbientGlowView(Context ctx, SyncEngine sync, boolean cosmicMode) {
+            this(ctx, sync, cosmicMode ? MODE_COSMIC : MODE_HALO);
+        }
+
+        public AmbientGlowView(Context ctx, SyncEngine sync, int mode) {
+            super(ctx);
+            this.sync = sync;
+            this.mode = mode;
+        }
+
+        public void setAccentColor(int col) {
+            this.accentColor = col;
+            invalidate();
+        }
+
+        public void setActive(boolean on) {
+            this.active = on;
+            h.removeCallbacks(frame);
+            invalidate();
+            if (on && !"eco".equals(sync.getPerfMode())) {
+                long interval = (mode == MODE_COSMIC) ? 120L : (mode == MODE_HALO ? 80L : 65L);
+                h.postDelayed(frame, interval);
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            setActive(false);
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth(), hPx = getHeight();
+            if (w <= 0 || hPx <= 0) return;
+            double t = "eco".equals(sync.getPerfMode()) ? 0.65 : (System.currentTimeMillis() * 0.0014);
+            if (mode == MODE_COSMIC) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(1.5f);
+                p.setColor(Color.argb(42, 199, 164, 255));
+                c.drawCircle(w * 0.85f, hPx * 0.22f, Math.min(w, hPx) * 0.28f, p);
+                c.drawCircle(w * 0.14f, hPx * 0.78f, Math.min(w, hPx) * 0.22f, p);
+                p.setStyle(Paint.Style.FILL);
+                for (int i = 0; i < 18; i++) {
+                    float sx = ((i * 197 + 43) % 100) / 100f * w;
+                    float sy = ((i * 131 + 19) % 100) / 100f * hPx;
+                    int alpha = 55 + Math.round(145f * (float) (0.5 + 0.5 * Math.sin(t * 1.8 + i * 1.3)));
+                    p.setColor(Color.argb(alpha, (i % 3 == 0) ? 255 : 205, (i % 3 == 0) ? 215 : 190, (i % 3 == 0) ? 140 : 255));
+                    c.drawCircle(sx, sy, (i % 4 == 0) ? 3.2f : 1.9f, p);
+                }
+            } else if (mode == MODE_REEDED) {
+                float ox = w * (0.28f + 0.12f * (float) Math.sin(t * 0.55));
+                float oy = hPx * (0.34f + 0.10f * (float) Math.cos(t * 0.48));
+                float ox2 = w * (0.76f + 0.10f * (float) Math.cos(t * 0.42));
+                float oy2 = hPx * (0.68f + 0.12f * (float) Math.sin(t * 0.52));
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(Color.argb(38, 120, 240, 200));
+                c.drawCircle(ox, oy, Math.min(w, hPx) * 0.44f, p);
+                p.setColor(Color.argb(32, 92, 165, 255));
+                c.drawCircle(ox2, oy2, Math.min(w, hPx) * 0.38f, p);
+                int cols = 14;
+                float bw = w / (float) cols;
+                for (int i = 0; i < cols; i++) {
+                    float wave = 0.5f + 0.5f * (float) Math.sin(t * 1.15 - i * 0.48);
+                    p.setColor(Color.argb(Math.round(8f + wave * 18f), 255, 255, 255));
+                    c.drawRect(i * bw, 0, i * bw + bw * 0.45f, hPx, p);
+                }
+            } else if (mode == MODE_RESONANCE) {
+                int cols = 20, rows = 10;
+                float cw = w / (float) cols, rh = hPx / (float) rows;
+                int r = Color.red(accentColor), g = Color.green(accentColor), b = Color.blue(accentColor);
+                p.setStyle(Paint.Style.FILL);
+                for (int ry = 0; ry < rows; ry++) {
+                    for (int rx = 0; rx < cols; rx++) {
+                        float phase = (float) Math.sin(t * 1.5 - rx * 0.36 + ry * 0.30);
+                        float rad = (Math.min(cw, rh) * 0.22f) * (0.35f + 0.65f * Math.max(0f, phase));
+                        if (rad > 1.0f) {
+                            p.setColor(Color.argb(Math.round(14f + 26f * Math.max(0f, phase)), r, g, b));
+                            c.drawCircle((rx + 0.5f) * cw, (ry + 0.5f) * rh, rad, p);
+                        }
+                    }
+                }
+            } else if (mode == MODE_MATRIX) {
+                int cols = 14, rows = 8;
+                float cw = w / (float) cols, rh = hPx / (float) rows;
+                p.setStyle(Paint.Style.FILL);
+                for (int ry = 0; ry < rows; ry++) {
+                    for (int rx = 0; rx < cols; rx++) {
+                        float wv = 0.5f + 0.5f * (float) Math.sin(t * 1.3 - rx * 0.45 - ry * 0.35);
+                        p.setColor(Color.argb(Math.round(14f + wv * 32f), 94, 247, 197));
+                        c.drawCircle((rx + 0.5f) * cw, (ry + 0.5f) * rh, 1.8f + wv * 2.1f, p);
+                    }
+                }
+            } else {
+                float cx = w * 0.5f, cy = hPx * 0.5f;
+                float r = Math.min(w, hPx) * (0.43f + 0.04f * (float) Math.sin(t * 2.1));
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(accentColor);
+                p.setAlpha(68);
+                c.drawCircle(cx, cy, r, p);
+                p.setAlpha(115);
+                c.drawCircle(cx, cy, r * 0.78f, p);
+                p.setAlpha(255);
+            }
+        }
+    }
+
     // =========================================================================
     // 1. HOME PANEL — EXACT APPLE HOMEVIEW 2x2 GRID
     // =========================================================================
     public static final class HomePanel {
         public final FrameLayout root;
         private final DashboardViews ui;
+        private final AmbientGlowView homeMotionBg;
         private final LinearLayout twoRows, topRow, botRow, statsCol;
         private final FrameLayout heroCard, photoTile;
         private final LinearLayout nowCard;
@@ -621,10 +843,12 @@ public final class DashboardViews {
                 }
             };
             root.setBackgroundColor(pal[0]);
-            root.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
+            homeMotionBg = new AmbientGlowView(ui.ctx, ui.sync, AmbientGlowView.MODE_REEDED);
+            root.addView(homeMotionBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
             twoRows = new LinearLayout(ui.ctx);
             twoRows.setOrientation(LinearLayout.VERTICAL);
+            twoRows.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
 
             // TOP ROW: Hero Clock (Left) | 2x2 Stat Tiles (Right)
             topRow = new LinearLayout(ui.ctx);
@@ -671,8 +895,8 @@ public final class DashboardViews {
             heroInner.addView(botLine, hcWrap);
             heroCard.addView(heroInner, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            TextView sigTv = ui.makeLabel("Designed by Dhruv Aggarwal", 9.5f, pal[3], false);
-            sigTv.setAlpha(0.72f);
+            TextView sigTv = ui.makeLabel("© 2026 Dhruv Aggarwal · All rights reserved", 9f, pal[3], false);
+            sigTv.setAlpha(0.76f);
             FrameLayout.LayoutParams sigLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             sigLp.bottomMargin = ui.dp(8);
             heroCard.addView(sigTv, sigLp);
@@ -916,6 +1140,10 @@ public final class DashboardViews {
             } catch (Exception ignored) {}
         }
 
+        public void setActive(boolean on) {
+            if (homeMotionBg != null) homeMotionBg.setActive(on);
+        }
+
         public void refresh() {
             String desired = ui.sync.getPrefs().getString("home_layout", "desk");
             if (ui.sync.getPrefs().getBoolean("auto_routines", false)) {
@@ -984,10 +1212,14 @@ public final class DashboardViews {
                 loadedArtId = reqId;
                 ui.sync.loadBitmapAsync("/api/media/art?id=" + reqId, 240, 240, false, new SyncEngine.DataCallback<Bitmap>() {
                     @Override public void onResult(Bitmap bmp) {
-                        if (reqId.equals(loadedArtId) && bmp != null) {
-                            albumIv.setBitmap(bmp);
-                            albumIv.setVisibility(View.VISIBLE);
-                            albumFallbackGlyph.setVisibility(View.GONE);
+                        if (reqId.equals(loadedArtId)) {
+                            if (bmp != null) {
+                                albumIv.setBitmap(bmp);
+                                albumIv.setVisibility(View.VISIBLE);
+                                albumFallbackGlyph.setVisibility(View.GONE);
+                            } else {
+                                loadedArtId = "";
+                            }
                         }
                     }
                 });
@@ -1305,6 +1537,8 @@ public final class DashboardViews {
         private boolean activeScreen = false;
         private boolean seekingTouch = false;
         private int currentBgColor = Color.parseColor("#141E1B");
+        private final AmbientGlowView resBg;
+        private AmbientGlowView artHalo;
 
         private final Runnable progressTick = new Runnable() {
             @Override public void run() {
@@ -1330,6 +1564,8 @@ public final class DashboardViews {
                     }
                 }
             };
+            resBg = new AmbientGlowView(ui.ctx, ui.sync, AmbientGlowView.MODE_RESONANCE);
+            root.addView(resBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             applyAmbientGradient(Color.parseColor("#182924"));
 
             split = new LinearLayout(ui.ctx);
@@ -1342,14 +1578,21 @@ public final class DashboardViews {
             leftCol.setGravity(Gravity.CENTER);
             leftCol.setPadding(ui.dp(8), ui.dp(8), ui.dp(18), ui.dp(8));
 
+            FrameLayout artWrap = new FrameLayout(ui.ctx);
+            artHalo = new AmbientGlowView(ui.ctx, ui.sync, false);
+            artHalo.setAccentColor(Color.parseColor("#5EF7C5"));
+            artWrap.addView(artHalo, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
             artBox = new FrameLayout(ui.ctx);
-            artBox.setBackground(roundRect(Color.parseColor("#22FFFFFF"), Color.parseColor("#28FFFFFF"), ui.dp(16), ui.dp(1)));
+            artBox.setBackground(roundRect(Color.parseColor("#24FFFFFF"), Color.parseColor("#44FFFFFF"), ui.dp(16), ui.dp(1)));
             artFallback = new GlyphView(ui.ctx, GlyphView.MUSIC, Color.parseColor("#CBD8E7"));
             artIv = new RoundedImageView(ui.ctx, ui.dp(16));
             artIv.setVisibility(View.GONE);
             artBox.addView(artFallback, new FrameLayout.LayoutParams(ui.dp(56), ui.dp(56), Gravity.CENTER));
             artBox.addView(artIv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            leftCol.addView(artBox, new LinearLayout.LayoutParams(ui.dp(192), ui.dp(192)));
+            FrameLayout.LayoutParams abLp = new FrameLayout.LayoutParams(ui.dp(192), ui.dp(192), Gravity.CENTER);
+            artWrap.addView(artBox, abLp);
+            leftCol.addView(artWrap, new LinearLayout.LayoutParams(ui.dp(224), ui.dp(224)));
 
             titleTv = ui.makeLabel("Nothing playing", 20, Color.WHITE, true);
             titleTv.setGravity(Gravity.CENTER);
@@ -1622,6 +1865,8 @@ public final class DashboardViews {
             currentBgColor = accentBg;
             GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{accentBg, Color.parseColor("#0B0E11")});
             root.setBackground(gd);
+            if (artHalo != null) artHalo.setAccentColor(accentBg);
+            if (resBg != null) resBg.setAccentColor(accentBg);
         }
 
         public void setControlsVisible(boolean v) {
@@ -1661,6 +1906,8 @@ public final class DashboardViews {
         public void setActive(boolean on) {
             activeScreen = on;
             tickHandler.removeCallbacks(progressTick);
+            if (resBg != null) resBg.setActive(on);
+            if (artHalo != null) artHalo.setActive(on && "Playing".equals(ui.sync.mediaStatus));
             if (on) {
                 refresh();
                 tickHandler.post(progressTick);
@@ -1687,11 +1934,15 @@ public final class DashboardViews {
                 loadedArtId = reqArtId;
                 ui.sync.loadBitmapAsync("/api/media/art?id=" + reqArtId, 280, 280, false, new SyncEngine.DataCallback<Bitmap>() {
                     @Override public void onResult(Bitmap bmp) {
-                        if (reqArtId.equals(loadedArtId) && bmp != null) {
-                            artIv.setBitmap(bmp);
-                            artIv.setVisibility(View.VISIBLE);
-                            artFallback.setVisibility(View.GONE);
-                            applyAmbientGradient(sampleAmbientColor(bmp));
+                        if (reqArtId.equals(loadedArtId)) {
+                            if (bmp != null) {
+                                artIv.setBitmap(bmp);
+                                artIv.setVisibility(View.VISIBLE);
+                                artFallback.setVisibility(View.GONE);
+                                applyAmbientGradient(sampleAmbientColor(bmp));
+                            } else {
+                                loadedArtId = "";
+                            }
                         }
                     }
                 });
@@ -1703,6 +1954,7 @@ public final class DashboardViews {
                     applyAmbientGradient(Color.parseColor("#182924"));
                 }
             }
+            if (artHalo != null) artHalo.setActive(activeScreen && "Playing".equals(ui.sync.mediaStatus));
 
             checkTrackChanged();
             updateOffsetLabel();
@@ -1962,6 +2214,12 @@ public final class DashboardViews {
                 bg = Color.parseColor("#1C1C1E");
             } else if ("spotify".equals(appId)) {
                 bg = Color.parseColor("#121212");
+            } else if ("github".equals(appId)) {
+                bg = Color.parseColor("#0D1117");
+            } else if ("windows_settings".equals(appId)) {
+                bg = Color.parseColor("#2B3340");
+            } else if ("screenshot".equals(appId)) {
+                bg = Color.parseColor("#1E293B");
             }
 
             if ("applemusic".equals(appId) || "elivate".equals(appId) || "antigravity".equals(appId)) {
@@ -2005,7 +2263,7 @@ public final class DashboardViews {
                 rf.set(cx - s * 0.11f, cy + s * 0.16f, cx + s * 0.11f, cy + s * 0.25f);
                 c.drawRoundRect(rf, s * 0.03f, s * 0.03f, p);
             } else if ("chatgpt".equals(appId)) {
-                // OpenAI hexagonal interwoven blossom knot
+                // Geometric hexagonal interwoven knot
                 p.setStyle(Paint.Style.STROKE);
                 p.setColor(Color.WHITE);
                 p.setStrokeWidth(s * 0.05f);
@@ -2055,7 +2313,7 @@ public final class DashboardViews {
                 c.drawPath(path, p);
                 p.setShader(null);
             } else if ("claude".equals(appId)) {
-                // Anthropic Claude 12-spoke terracotta sunburst
+                // 12-spoke terracotta sunburst emblem
                 p.setStyle(Paint.Style.STROKE);
                 p.setColor(Color.parseColor("#D97757"));
                 p.setStrokeCap(Paint.Cap.ROUND);
@@ -2152,6 +2410,55 @@ public final class DashboardViews {
                 c.drawArc(rf, -124f, 64f, false, p);
                 c.restore();
                 p.setStyle(Paint.Style.FILL);
+            } else if ("github".equals(appId)) {
+                // Crisp GitHub Octocat emblem on #0D1117 Obsidian squircle
+                p.setColor(Color.WHITE);
+                c.drawCircle(cx, cy + s * 0.01f, s * 0.25f, p);
+                path.reset();
+                // Left ear
+                path.moveTo(cx - s * 0.22f, cy - s * 0.14f);
+                path.lineTo(cx - s * 0.24f, cy - s * 0.31f);
+                path.lineTo(cx - s * 0.07f, cy - s * 0.22f);
+                path.close();
+                c.drawPath(path, p);
+                // Right ear
+                path.reset();
+                path.moveTo(cx + s * 0.22f, cy - s * 0.14f);
+                path.lineTo(cx + s * 0.24f, cy - s * 0.31f);
+                path.lineTo(cx + s * 0.07f, cy - s * 0.22f);
+                path.close();
+                c.drawPath(path, p);
+                // Face inner visor + eyes
+                p.setColor(Color.parseColor("#0D1117"));
+                rf.set(cx - s * 0.15f, cy - s * 0.09f, cx + s * 0.15f, cy + s * 0.08f);
+                c.drawRoundRect(rf, s * 0.07f, s * 0.07f, p);
+                p.setColor(Color.WHITE);
+                c.drawCircle(cx - s * 0.06f, cy - s * 0.01f, s * 0.032f, p);
+                c.drawCircle(cx + s * 0.06f, cy - s * 0.01f, s * 0.032f, p);
+                // Base collar notch
+                rf.set(cx - s * 0.10f, cy + s * 0.15f, cx + s * 0.10f, cy + s * 0.32f);
+                c.drawRoundRect(rf, s * 0.05f, s * 0.05f, p);
+            } else if ("windows_settings".equals(appId)) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setColor(Color.parseColor("#D5DCE6"));
+                p.setStrokeWidth(s * 0.085f);
+                c.drawCircle(cx, cy, s * 0.20f, p);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                for (int i = 0; i < 8; i++) {
+                    double a = Math.toRadians(i * 45.0);
+                    c.drawLine(cx + (float) Math.cos(a) * s * 0.22f, cy + (float) Math.sin(a) * s * 0.22f,
+                               cx + (float) Math.cos(a) * s * 0.31f, cy + (float) Math.sin(a) * s * 0.31f, p);
+                }
+                p.setStyle(Paint.Style.FILL);
+            } else if ("screenshot".equals(appId)) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setColor(Color.parseColor("#5CE1E6"));
+                p.setStrokeWidth(s * 0.065f);
+                rf.set(cx - s * 0.26f, cy - s * 0.22f, cx + s * 0.26f, cy + s * 0.22f);
+                c.drawRoundRect(rf, s * 0.08f, s * 0.08f, p);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(Color.WHITE);
+                c.drawCircle(cx, cy, s * 0.09f, p);
             } else {
                 // Apple Notes golden top bar + crisp notebook rules
                 p.setColor(Color.parseColor("#FFD60A"));
@@ -2170,43 +2477,53 @@ public final class DashboardViews {
     }
 
     // =========================================================================
-    // 4. APPS & STREAM DECK PANEL (Exact 4x3 Squircle Grid matching #nt-apps)
+    // 4. APPS & STREAM DECK PANEL (5x3 Squircle Grid + Matrix Motion Backdrop)
     // =========================================================================
     public static final class AppsPanel {
-        public final LinearLayout root;
+        public final FrameLayout root;
+        private final LinearLayout contentCol;
+        private final AmbientGlowView matrixBg;
         private final DashboardViews ui;
         private final TextView connHintTv;
 
         public AppsPanel(final DashboardViews ui) {
             this.ui = ui;
-            root = new LinearLayout(ui.ctx);
-            root.setOrientation(LinearLayout.VERTICAL);
-            root.setBackgroundColor(Color.parseColor("#111622"));
-            root.setPadding(ui.dp(24), ui.dp(14), ui.dp(24), ui.dp(14));
+            root = new FrameLayout(ui.ctx);
+            root.setBackgroundColor(Color.parseColor("#0B0E14"));
+
+            matrixBg = new AmbientGlowView(ui.ctx, ui.sync, AmbientGlowView.MODE_MATRIX);
+            root.addView(matrixBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            contentCol = new LinearLayout(ui.ctx);
+            contentCol.setOrientation(LinearLayout.VERTICAL);
+            contentCol.setPadding(ui.dp(24), ui.dp(14), ui.dp(24), ui.dp(14));
 
             connHintTv = ui.makeLabel("Apps & Desktop Shortcuts", 13, Color.parseColor("#9AA4B4"), true);
             connHintTv.setGravity(Gravity.CENTER);
             connHintTv.setPadding(0, 0, 0, ui.dp(6));
-            root.addView(connHintTv);
+            contentCol.addView(connHintTv);
 
             String[][][] rows = {
                 {
                     {"Browser", "browser"},
                     {"Files", "files"},
                     {"ChatGPT", "chatgpt"},
-                    {"Antigravity", "antigravity"}
+                    {"Antigravity", "antigravity"},
+                    {"GitHub", "github"}
                 },
                 {
                     {"Gemini", "gemini"},
                     {"Claude", "claude"},
                     {"YouTube", "youtube"},
-                    {"Elivate.in", "elivate"}
+                    {"Elivate.in", "elivate"},
+                    {"PC Settings", "windows_settings"}
                 },
                 {
                     {"Calculator", "calculator"},
                     {"Apple Music", "applemusic"},
                     {"Spotify", "spotify"},
-                    {"Notepad", "notepad"}
+                    {"Notepad", "notepad"},
+                    {"Snip Screen", "screenshot"}
                 }
             };
 
@@ -2220,11 +2537,12 @@ public final class DashboardViews {
                     cell.setOrientation(LinearLayout.VERTICAL);
                     cell.setGravity(Gravity.CENTER);
                     AppLogoView logo = new AppLogoView(ui.ctx, it[1]);
-                    cell.addView(logo, new LinearLayout.LayoutParams(ui.dp(58), ui.dp(58)));
+                    cell.addView(logo, new LinearLayout.LayoutParams(ui.dp(54), ui.dp(54)));
 
-                    TextView lbl = ui.makeLabel(it[0], 12, Color.parseColor("#F5F5F7"), true);
+                    TextView lbl = ui.makeLabel(it[0], 11.5f, Color.parseColor("#F5F5F7"), true);
                     lbl.setGravity(Gravity.CENTER);
-                    lbl.setPadding(0, ui.dp(6), 0, 0);
+                    lbl.setSingleLine(true);
+                    lbl.setPadding(0, ui.dp(5), 0, 0);
                     cell.addView(lbl);
 
                     cell.setOnClickListener(new View.OnClickListener() {
@@ -2234,7 +2552,7 @@ public final class DashboardViews {
                 }
                 gridWrap.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
             }
-            root.addView(gridWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            contentCol.addView(gridWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
             LinearLayout macros = new LinearLayout(ui.ctx);
             macros.setGravity(Gravity.CENTER);
@@ -2251,12 +2569,17 @@ public final class DashboardViews {
             HorizontalScrollView mScroll = wrapScrollRow(ui.ctx, macros);
             LinearLayout.LayoutParams msLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             msLp.gravity = Gravity.CENTER_HORIZONTAL;
-            root.addView(mScroll, msLp);
+            contentCol.addView(mScroll, msLp);
 
-            TextView byline = ui.makeLabel("Designed by Dhruv Aggarwal", 10.5f, Color.parseColor("#7E899B"), false);
+            TextView byline = ui.makeLabel("© 2026 Dhruv Aggarwal · All rights reserved", 10.5f, Color.parseColor("#7E899B"), false);
             byline.setGravity(Gravity.CENTER);
             byline.setPadding(0, ui.dp(4), 0, 0);
-            root.addView(byline);
+            contentCol.addView(byline);
+            root.addView(contentCol, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        public void setActive(boolean on) {
+            if (matrixBg != null) matrixBg.setActive(on);
         }
 
         private void fireShortcut(String label, String id) {
@@ -2283,8 +2606,9 @@ public final class DashboardViews {
     // 5. CALM EMERALD FOCUS TAB (#071510, matches #nt-focus)
     // =========================================================================
     public static final class FocusPanel {
-        public final LinearLayout root;
+        public final FrameLayout root;
         private final DashboardViews ui;
+        private final MintOrbitView orbitBg;
         private final TextView timerTv, stateTv;
         private final FocusProgressView progBar;
         private final Button startBtn;
@@ -2301,30 +2625,33 @@ public final class DashboardViews {
 
         public FocusPanel(final DashboardViews ui) {
             this.ui = ui;
-            root = new LinearLayout(ui.ctx);
-            root.setOrientation(LinearLayout.VERTICAL);
-            root.setGravity(Gravity.CENTER);
-            root.setBackgroundColor(Color.parseColor("#071510"));
-            root.setPadding(ui.dp(24), ui.dp(16), ui.dp(24), ui.dp(74));
+            root = new FrameLayout(ui.ctx);
+            orbitBg = new MintOrbitView(ui.ctx, ui.sync);
+            root.addView(orbitBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            LinearLayout col = new LinearLayout(ui.ctx);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.CENTER);
+            col.setPadding(ui.dp(24), ui.dp(16), ui.dp(24), ui.dp(74));
 
             stateTv = ui.makeLabel("Ready when you are", 16, Color.parseColor("#93D4B5"), false);
             stateTv.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams centerWrap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             centerWrap.gravity = Gravity.CENTER_HORIZONTAL;
-            root.addView(stateTv, centerWrap);
+            col.addView(stateTv, centerWrap);
 
             timerTv = ui.makeLabel("25:00", 82, Color.WHITE, true);
             timerTv.setSingleLine(true);
             timerTv.setGravity(Gravity.CENTER);
             if (Build.VERSION.SDK_INT >= 21) timerTv.setLetterSpacing(-0.04f);
             timerTv.setPadding(0, ui.dp(6), 0, ui.dp(8));
-            root.addView(timerTv, centerWrap);
+            col.addView(timerTv, centerWrap);
 
             progBar = new FocusProgressView(ui.ctx);
             LinearLayout.LayoutParams ptLp = new LinearLayout.LayoutParams(ui.dp(340), ui.dp(8));
             ptLp.gravity = Gravity.CENTER_HORIZONTAL;
             ptLp.bottomMargin = ui.dp(20);
-            root.addView(progBar, ptLp);
+            col.addView(progBar, ptLp);
 
             LinearLayout preRow = new LinearLayout(ui.ctx);
             preRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -2334,24 +2661,25 @@ public final class DashboardViews {
             pp.rightMargin = ui.dp(5);
             long[] mins = {25, 50, 5, 15};
             for (final long m : mins) {
-                Button b = ui.makePillBtn(m + "m", Color.parseColor("#22FFFFFF"), Color.WHITE);
+                Button b = ui.makePillBtn(m + "m", Color.parseColor("#2A5EF7C5"), Color.WHITE);
                 b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { setPreset(m * 60); } });
                 preRow.addView(b, pp);
             }
-            root.addView(preRow, centerWrap);
+            col.addView(preRow, centerWrap);
 
             LinearLayout goRow = new LinearLayout(ui.ctx);
             goRow.setOrientation(LinearLayout.HORIZONTAL);
             goRow.setGravity(Gravity.CENTER);
             goRow.setPadding(0, ui.dp(14), 0, 0);
-            startBtn = ui.makePillBtn("Start", Color.parseColor("#34D399"), Color.parseColor("#052216"));
+            startBtn = ui.makePillBtn("Start", Color.parseColor("#5EF7C5"), Color.parseColor("#041910"));
             startBtn.setMinimumWidth(ui.dp(120));
-            Button rstBtn = ui.makePillBtn("Reset", Color.parseColor("#22FFFFFF"), Color.WHITE);
+            Button rstBtn = ui.makePillBtn("Reset", Color.parseColor("#26FFFFFF"), Color.WHITE);
             startBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleTimer(); } });
             rstBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { setPreset(ui.sync.focusDuration > 0 ? ui.sync.focusDuration : 1500); } });
             goRow.addView(startBtn, pp);
             goRow.addView(rstBtn, pp);
-            root.addView(goRow, centerWrap);
+            col.addView(goRow, centerWrap);
+            root.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
 
         private void toggleTimer() {
@@ -2391,11 +2719,13 @@ public final class DashboardViews {
             }
             setIfDiff(timerTv, fmtSec(left));
             progBar.setProgressFrac((float) left / (float) dur);
+            if (orbitBg != null) orbitBg.setIntense(running && left > 0);
         }
 
         public void setActive(boolean on) {
             activeScreen = on;
             timerHandler.removeCallbacks(tick);
+            if (orbitBg != null) orbitBg.setActive(on);
             if (on) {
                 updateTimerDisplay();
                 timerHandler.post(tick);
@@ -2755,9 +3085,26 @@ public final class DashboardViews {
             mCard.addView(wrapScrollRow(ui.ctx, mRow));
             col.addView(mCard, cardGap);
 
-            TextView aboutTv = ui.makeLabel("PhoneBox Lite v2.6.0 · Designed by Dhruv Aggarwal", 12, pal[3], false);
+            LinearLayout ghWrap = new LinearLayout(ui.ctx);
+            ghWrap.setOrientation(LinearLayout.HORIZONTAL);
+            ghWrap.setGravity(Gravity.CENTER);
+            ghWrap.setPadding(0, ui.dp(12), 0, ui.dp(4));
+            Button ghBtn = ui.makePillBtn("GitHub: @dhruvaggarwal2810", Color.parseColor("#FF0D1117"), Color.WHITE);
+            ghBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try {
+                        ui.ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/dhruvaggarwal2810")));
+                    } catch (Exception ignored) {
+                        Toast.makeText(ui.ctx, "https://github.com/dhruvaggarwal2810", Toast.LENGTH_LONG).show();
+                    }
+                }
+            });
+            ghWrap.addView(ghBtn);
+            col.addView(ghWrap);
+
+            TextView aboutTv = ui.makeLabel("PhoneBox v2.7.0 · © 2026 Dhruv Aggarwal · All rights reserved", 12, pal[3], false);
             aboutTv.setGravity(Gravity.CENTER);
-            aboutTv.setPadding(0, ui.dp(14), 0, ui.dp(4));
+            aboutTv.setPadding(0, ui.dp(8), 0, ui.dp(4));
             col.addView(aboutTv);
 
             sv.addView(col);
@@ -2806,8 +3153,9 @@ public final class DashboardViews {
 
     /** Daily Horoscope Window with all 12 zodiac signs, cached live reading & offline daily engine. */
     public static final class HoroscopePanel {
-        public final LinearLayout root;
+        public final FrameLayout root;
         private final DashboardViews ui;
+        private final AmbientGlowView cosmicBg;
         private final TextView dateTv;
         private final TextView symbolTv;
         private final TextView signNameTv;
@@ -2841,7 +3189,7 @@ public final class DashboardViews {
 
         public HoroscopePanel(final DashboardViews ui) {
             this.ui = ui;
-            root = new LinearLayout(ui.ctx) {
+            root = new FrameLayout(ui.ctx) {
                 @Override
                 protected void onSizeChanged(int w, int h, int ow, int oh) {
                     super.onSizeChanged(w, h, ow, oh);
@@ -2852,13 +3200,18 @@ public final class DashboardViews {
                     }
                 }
             };
-            root.setOrientation(LinearLayout.VERTICAL);
-            root.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(66));
             GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{Color.parseColor("#0D1226"), Color.parseColor("#181D3D"), Color.parseColor("#090B16")}
             );
             root.setBackground(bg);
+
+            cosmicBg = new AmbientGlowView(ui.ctx, ui.sync, true);
+            root.addView(cosmicBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            LinearLayout inner = new LinearLayout(ui.ctx);
+            inner.setOrientation(LinearLayout.VERTICAL);
+            inner.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(66));
 
             // Top Header
             LinearLayout hdr = new LinearLayout(ui.ctx);
@@ -2883,7 +3236,7 @@ public final class DashboardViews {
             bSp.leftMargin = ui.dp(8);
             hdr.addView(refBtn);
             hdr.addView(menuBtn, bSp);
-            root.addView(hdr, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            inner.addView(hdr, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             // 12 Zodiac sign selector bar
             HorizontalScrollView signSv = new HorizontalScrollView(ui.ctx);
@@ -2906,7 +3259,7 @@ public final class DashboardViews {
             LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             svLp.topMargin = ui.dp(10);
             svLp.bottomMargin = ui.dp(12);
-            root.addView(signSv, svLp);
+            inner.addView(signSv, svLp);
 
             // Main Split Card Area
             bodySplit = new LinearLayout(ui.ctx);
@@ -2978,7 +3331,8 @@ public final class DashboardViews {
             lcLp.rightMargin = ui.dp(12);
             bodySplit.addView(leftCard, lcLp);
             bodySplit.addView(rightCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f));
-            root.addView(bodySplit, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            inner.addView(bodySplit, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            root.addView(inner, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
             renderPayload(ui.sync.horoscopeData != null ? ui.sync.horoscopeData : SyncEngine.buildOfflineHoroscope(ui.sync.horoscopeSign));
         }
@@ -3093,6 +3447,10 @@ public final class DashboardViews {
             setBarWidth(loveBarFill, love);
             setBarWidth(careerBarFill, career);
             setBarWidth(wellnessBarFill, wellness);
+        }
+
+        public void setActive(boolean on) {
+            if (cosmicBg != null) cosmicBg.setActive(on);
         }
 
         public void refresh() {

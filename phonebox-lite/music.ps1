@@ -1,9 +1,52 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
-Add-Type -TypeDefinition @"
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
 using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
 using System.Runtime.InteropServices;
+public class ArtNorm {
+    public static string Normalize(byte[] raw) {
+        if (raw == null || raw.Length < 64) return "";
+        string mime = (raw.Length > 4 && raw[0] == 137 && raw[1] == 80) ? "image/png" : "image/jpeg";
+        try {
+            using (MemoryStream ms = new MemoryStream(raw))
+            using (Image img = Image.FromStream(ms)) {
+                int w = img.Width, h = img.Height;
+                if (w > 420 || h > 420 || raw.Length > 180000) {
+                    int maxSide = Math.Max(w, h);
+                    double scale = maxSide > 420 ? (420.0 / maxSide) : 1.0;
+                    int nw = Math.Max(1, (int)Math.Round(w * scale));
+                    int nh = Math.Max(1, (int)Math.Round(h * scale));
+                    using (Bitmap bmp = new Bitmap(nw, nh))
+                    using (Graphics g = Graphics.FromImage(bmp)) {
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.SmoothingMode = SmoothingMode.HighQuality;
+                        g.DrawImage(img, 0, 0, nw, nh);
+                        ImageCodecInfo jpg = null;
+                        foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders()) {
+                            if (c.MimeType == "image/jpeg") { jpg = c; break; }
+                        }
+                        using (MemoryStream outMs = new MemoryStream()) {
+                            if (jpg != null) {
+                                EncoderParameters ep = new EncoderParameters(1);
+                                ep.Param[0] = new EncoderParameter(Encoder.Quality, 84L);
+                                bmp.Save(outMs, jpg, ep);
+                            } else {
+                                bmp.Save(outMs, ImageFormat.Jpeg);
+                            }
+                            return "data:image/jpeg;base64," + Convert.ToBase64String(outMs.ToArray());
+                        }
+                    }
+                }
+            }
+        } catch {}
+        return "data:" + mime + ";base64," + Convert.ToBase64String(raw);
+    }
+}
 public class AudioVol {
     [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IMMDeviceEnumerator { int NotImpl1(); [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice); }
@@ -99,35 +142,35 @@ while ($null -ne ($line = [Console]::ReadLine())) {
                     $artwork = ''
                     $artRetries = 0
                 }
-                if ($artwork -eq '' -and $artId -ne '' -and $artRetries -lt 5) {
+                if ($artwork -eq '' -and $artId -ne '' -and $artRetries -lt 40) {
                     $artRetries++
-                    try {
-                        if ($null -ne $props.Thumbnail) {
-                            $streamType = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType=WindowsRuntime]
-                            $stream = Await-Result ($props.Thumbnail.OpenReadAsync()) $streamType
-                            try {
-                                if ($null -ne $stream) {
-                                    $asStream = [System.IO.WindowsRuntimeStreamExtensions].GetMethods() | Where-Object {
-                                        $_.Name -eq 'AsStream' -and $_.GetParameters().Count -eq 1
-                                    } | Select-Object -First 1
-                                    $readStream = $asStream.Invoke($null, @($stream))
-                                    $memory = [IO.MemoryStream]::new()
-                                    try {
-                                        $buffer = New-Object byte[] 8192
-                                        while (($count = $readStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
-                                            if ($memory.Length + $count -gt 2097152) { throw 'Thumbnail too large.' }
-                                            $memory.Write($buffer, 0, $count)
-                                        }
-                                        $bytes = $memory.ToArray()
-                                        if ($bytes.Length -gt 64) {
-                                            $mime = if ($bytes.Length -gt 4 -and $bytes[0] -eq 137) { 'image/png' } else { 'image/jpeg' }
-                                            $artwork = 'data:' + $mime + ';base64,' + [Convert]::ToBase64String($bytes)
-                                        }
-                                    } finally { $memory.Dispose(); $readStream.Dispose() }
-                                }
-                            } finally { }
-                        }
-                    } catch { $artwork = '' }
+                    if ($artRetries -le 12 -or ($artRetries % 3 -eq 0)) {
+                        try {
+                            if ($null -ne $props.Thumbnail) {
+                                $streamType = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType=WindowsRuntime]
+                                $stream = Await-Result ($props.Thumbnail.OpenReadAsync()) $streamType
+                                try {
+                                    if ($null -ne $stream) {
+                                        $asStream = [System.IO.WindowsRuntimeStreamExtensions].GetMethods() | Where-Object {
+                                            $_.Name -eq 'AsStream' -and $_.GetParameters().Count -eq 1
+                                        } | Select-Object -First 1
+                                        $readStream = $asStream.Invoke($null, @($stream))
+                                        $memory = [IO.MemoryStream]::new()
+                                        try {
+                                            $buffer = New-Object byte[] 8192
+                                            while (($count = $readStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                                                if ($memory.Length + $count -gt 6291456) { throw 'Thumbnail too large.' }
+                                                $memory.Write($buffer, 0, $count)
+                                            }
+                                            $bytes = $memory.ToArray()
+                                            $normalized = [ArtNorm]::Normalize($bytes)
+                                            if ($normalized -ne '') { $artwork = $normalized }
+                                        } finally { $memory.Dispose(); $readStream.Dispose() }
+                                    }
+                                } finally { }
+                            }
+                        } catch { $artwork = '' }
+                    }
                 }
                 $timeline = $session.GetTimelineProperties()
                 $statusStr = $playback.PlaybackStatus.ToString()

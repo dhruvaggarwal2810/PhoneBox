@@ -19,22 +19,31 @@ class Media:
         self.active_until = time.monotonic() + 20.0
         self.last_sig = ""
         self.seq = 0
+        self.use_ps_fallback = False
         self.thread = threading.Thread(target=self.poll, daemon=True)
         self.thread.start()
 
     def start(self):
         output = queue.Queue(maxsize=4)
         exe = Path(__file__).with_name("music_agent.exe")
-        if exe.is_file():
-            cmd = [str(exe)]
-        else:
-            cmd = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                   "-File", str(Path(__file__).with_name("music.ps1"))]
-        process = subprocess.Popen(
-            cmd,
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            text=True, encoding="utf-8", bufsize=1,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        ps_cmd = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                  "-File", str(Path(__file__).with_name("music.ps1"))]
+        process = None
+        if not self.use_ps_fallback and exe.is_file():
+            try:
+                process = subprocess.Popen(
+                    [str(exe)],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    text=True, encoding="utf-8", bufsize=1,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except OSError:
+                self.use_ps_fallback = True
+        if process is None:
+            process = subprocess.Popen(
+                ps_cmd,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                text=True, encoding="utf-8", bufsize=1,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         def reader():
             try:
                 for line in process.stdout:
@@ -151,7 +160,7 @@ SHORTCUT_URLS = {
     "youtube": "https://www.youtube.com",
     "elivate": "https://elivate.in",
     "calendar": "https://calendar.google.com",
-    "github": "https://github.com",
+    "github": "https://github.com/dhruvaggarwal2810",
 }
 SHORTCUT_APPS = {
     "applemusic": "shell:AppsFolder\\AppleInc.AppleMusicWin_nzyj5cx40ttqa!App",

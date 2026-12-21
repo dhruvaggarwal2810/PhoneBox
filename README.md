@@ -1,6 +1,6 @@
 # PhoneBox — Smart Ambient Desk Display
 
-**Designed by Dhruv Aggarwal**
+**© 2026 Dhruv Aggarwal · All rights reserved** ([GitHub @dhruvaggarwal2810](https://github.com/dhruvaggarwal2810))
 
 PhoneBox transforms a Windows desktop + **HP 7 Plus tablet (Android 4.2.2 Jelly Bean, API 17, 1024×600)** into an Apple HomeView / StandBy / Apple Music–inspired smart ambient desk companion.
 
@@ -30,12 +30,13 @@ The native Android client renders clocks, wallpapers, lyrics, desk pets, widgets
 - **Widgets & Controls:** Tick-Ring Hero Clock with Focus shortcut pill, local Photo Showcase tile, Crimson Apple Music card with live album art & play/pause toggle.
 - **Smart Day Routines:** Optional schedule-aware `Morning`, `Work`, `Evening`, and `Night` mode adaptation + 7 color themes (`Midnight`, `Silver`, `Cream`, `Ocean`, `Sage`, `Warm`, `Blush`).
 
-### 2. 14 Standalone Clock Faces (`ClockCanvasView`)
-- **Minimal / Bold:** `Orange` stacked hours, `Minimal`, `Modular` (time + weather + music + focus), `Hub` (date + analog dial + shortcuts + weather).
+### 2. 16 Standalone Clock Faces (`ClockCanvasView`)
+- **Minimal / Bold:** `Orange` stacked hours, `Minimal` (with subtle concentric sonar rings), `Modular` (time + weather + music + focus), `Hub` (date + analog dial + shortcuts + weather).
+- **Kinetic & Dot-Matrix Motion Faces:** **`Kinetic`** (sliding multi-gradient architectural louvers) and **`Matrix`** (pitch-black Swiss diamond halftone dot matrix with **© Dhruv Aggarwal** corner hairline).
 - **Analog & Artistic:** `Analog` (`Green` classic sweep), `Blush` angled dial, `Playful` seasonal illustration.
 - **Utility & Atmospheric:** `Calendar` (full monthly grid), `Weather` (`Sky` with temp, H/L, humidity, wind, sunset), `World` (New Delhi, London, Tokyo, New York).
-- **Glass & Low-Light Night Faces:** `Liquid` (`Glass`), `Night` (ultra-dark red numerals), `Night Glass` (frosted glass orb clock), and `Night Curve` (arched gradient display).
-- Supports **12h / 24h**, software night dimming (`Night / Dim / Dark`), and wallpaper backdrops calculated **100% locally** on the tablet.
+- **Glass & Low-Light Night Faces:** `Liquid` (`Glass` with animated vertical fluted/reeded glass ribs), `Night` (ultra-dark red numerals), `Night Glass` (frosted glass orb clock), and `Night Curve` (arched gradient display).
+- Supports **12h / 24h**, software night dimming (`Night / Dim / Dark`), and lightweight motion-graphics backdrops (`Home` reeded prism, `Music` resonance halftone matrix, `Focus` mint-orbit metaballs, `Horoscope` stardust, `Apps` emerald matrix — automatically static in `Eco` mode).
 
 ### 3. Photos & Depth Wallpapers (`PhotosPanel` & `AssetCache`)
 - **49 Built-in `1024×600` Wallpapers:** Stored directly inside the Android APK (`assets/wallpapers/`, 4:4:4 crisp JPEG + **32-bit `ARGB_8888`** decoding) — works **100% offline with zero laptop usage**.
@@ -43,7 +44,7 @@ The native Android client renders clocks, wallpapers, lyrics, desk pets, widgets
 - **Depth Clock & Personal Albums:** Supports desktop-uploaded personal background photos + transparent PNG foreground depth cutouts rendered in front of the clock numerals, permanently saved in `saved_photos/` on tablet flash.
 
 ### 4. Music Player & Word-by-Word Synced Lyrics (`MusicPanel`)
-- **Windows SMTC Integration (`music_agent.exe`):** Compiled `.NET 4` WinRT helper reads Windows playing track metadata, timeline position, playback source app, CoreAudio master volume/mute, shuffle, repeat, and late-loading album artwork (`44 MB` RAM, suspended automatically on non-media tabs).
+- **Windows SMTC & Automatic Cover Recovery (`music_agent.exe` + `server.py`):** Compiled `.NET 4` WinRT helper reads Windows playing track metadata, timeline position, playback source app, CoreAudio master volume/mute, shuffle, repeat, and late-loading album artwork (`40`-step retry + `System.Drawing` JPEG normalization), with automatic **iTunes / Deezer cover fallback** and broken-decode client retry when apps omit embedded artwork.
 - **Source-Aware Lyric Sync (`AM +2.75s` vs `YT +0.00s`):** Automatically detects playback source (`AppleMusic` vs `Chrome`/`Edge`/YouTube/`Spotify`) and keeps per-source calibration offsets so YouTube lyrics stay locked to vocals without jumping ahead while Apple Music keeps its SMTC compensation.
 - **Apple Music Split UI:** Blurred/tinted adaptive background sampled from artwork, rounded art card, custom capsule seek bar, real-time equalizer bars, Shuffle/Repeat/Prev/Play-Pause/Next & Volume `− / Mute / +`.
 - **Interactive Lyrics:** Cached locally per track (`lyrics_cache`), auto-scrolls with stale-response protection, supports **word-by-word highlight** (`words` timing), tap-any-line to seek, `Aa` font scaling (`S / M / L`), `Plain / Sync` toggle, manual timing offset (`±0.25s`), manual reload, and full-screen expanded lyrics.
@@ -61,7 +62,7 @@ The native Android client renders clocks, wallpapers, lyrics, desk pets, widgets
 - Permanent top-right `Menu · Pets` button + swipe/tap dock reveal so navigation is never hidden.
 
 ### 6. Stream Deck App Launcher (`AppsPanel`)
-- **12 Authentic Vector-Icon Tiles:** Chrome Browser, Windows File Explorer, ChatGPT, Antigravity, Google Gemini, Claude, YouTube, Elivate.in, Calculator, Apple Music, Spotify, and Notepad (with `"Designed by Dhruv Aggarwal"` branding).
+- **15 Authentic Vector-Icon Tiles:** Chrome Browser, Windows File Explorer, ChatGPT, Antigravity, **GitHub (`@dhruvaggarwal2810`)**, Google Gemini, Claude, YouTube, Elivate.in, PC Settings, Calculator, Apple Music, Spotify, Notepad, and Snip Screen (`© 2026 Dhruv Aggarwal · All rights reserved`), plus a quick GitHub profile link in Settings.
 - **System Macros:** One-tap `Desktop`, `Task View`, `Mic Mute`, `PC Mute`, and `Lock PC` protected by 64-char pairing-key validation & command allow-lists.
 
 ### 7. Focus Timer, Notes & Checklist (`FocusPanel` & `NotesPanel`)
@@ -91,11 +92,12 @@ The native Android client renders clocks, wallpapers, lyrics, desk pets, widgets
 ```text
 PhoneBox/
 ├── README.md                          # Project overview, previews & documentation
+├── LICENSE                            # Proprietary & Exclusive Copyright © 2026 Dhruv Aggarwal
 ├── .gitignore                         # Excludes .local/, build/, node_modules/, *.jks, logs
 ├── docs/previews/                     # Verified UI screenshots shown above (01..05 .jpg)
 │
-├── phonebox-android/                  # Native Android API 17 Java Application (v2.6.0)
-│   ├── AndroidManifest.xml            # versionCode 27 (2.6.0), minSdk 17, targetSdk 28
+├── phonebox-android/                  # Native Android API 17 Java Application (v2.7.0)
+│   ├── AndroidManifest.xml            # versionCode 28 (2.7.0), minSdk 17, targetSdk 28
 │   ├── build-apk.ps1                  # aapt2 + javac 8 + d8 + zipalign + apksigner pipeline
 │   ├── connect-usb.ps1                # Optional USB ADB tunnel helper (tcp:8783)
 │   ├── dist/PhoneBox.apk              # Signed v1/v2/v3 APK (~7.8 MB w/ offline photos)
@@ -105,22 +107,22 @@ PhoneBox/
 │       ├── MainActivity.java          # Fullscreen ambient lifecycle, lazy tabs, swipe slide transitions & dock gestures
 │       ├── SyncEngine.java            # UDP discovery, TCP NDJSON stream, source-aware lyrics & Horoscope sync
 │       ├── AssetCache.java            # Bundled asset reader, saved_photos/, 32-bit LRU decoder
-│       ├── ClockCanvasView.java       # 14 local hardware-accelerated Canvas clock faces
+│       ├── ClockCanvasView.java       # 16 local hardware-accelerated Canvas clock faces (incl. Kinetic & Matrix)
 │       ├── RobotCanvasView.java       # 5 animated desk pets & particle system
-│       └── DashboardViews.java        # Home, Photos, Music/Lyrics, Horoscope, Apps (vector logos), Focus, Notes, Settings
+│       └── DashboardViews.java        # Motion-graphics Home, Music, Focus, Horoscope, Apps (5x3 vector logos), Photos, Notes & Settings
 │
 └── phonebox-lite/                     # Lightweight Windows Companion & Web Fallback
-    ├── server.py                      # HTTP server, WindowsStats, Horoscope API, LRCLIB synced lyrics & catalog
+    ├── server.py                      # HTTP server, WindowsStats, Horoscope API, LRCLIB lyrics, iTunes/Deezer cover fallback
     ├── native_bridge.py               # UDP beacon (8781), TCP NDJSON delta broadcaster & USB bridge
-    ├── media.py                       # Media subprocess manager with passive peek & SMTC auto-suspend
-    ├── music_agent.cs / .exe          # Compiled .NET 4 WinRT SMTC & CoreAudio volume bridge (~44 MB)
+    ├── media.py                       # Media subprocess manager, shortcut launcher & SMTC auto-suspend
+    ├── music_agent.cs / .exe          # Compiled .NET 4 WinRT SMTC & CoreAudio bridge + artwork retry/normalizer (~44 MB)
     ├── music.ps1                      # PowerShell fallback SMTC helper
     ├── renderer.py / render-worker.js # On-demand Playwright Chromium Desktop Mode fallback renderer
     ├── Start PhoneBox Lite.cmd        # Double-click Windows launcher
     ├── PhoneBox Control.ps1 / .vbs    # Dark desktop start/stop controller UI
     ├── allow-firewall.ps1             # Opens Windows Firewall TCP 8780/8781 & UDP 8781 (Private)
     ├── static/                        # ES5 Tablet WebView UI (viewer.html/js), Desktop Home (homeview), Setup UI & wallpapers
-    └── tests/                         # 19 Python unit/integration tests + 24 Playwright (Chromium + WebKit) tests
+    └── tests/                         # Python unit/integration tests + Playwright (Chromium + WebKit) browser tests
 ```
 
 ---
@@ -137,10 +139,14 @@ PhoneBox/
 # Rebuild signed Android API 17 APK (dist\PhoneBox.apk)
 powershell -ExecutionPolicy Bypass -File .\phonebox-android\build-apk.ps1
 
-# Run backend + native bridge unit tests (19 tests)
+# Run backend + native bridge unit tests
 cd .\phonebox-lite
 python -m unittest discover -s tests -p "test_*.py" -v
 
-# Run Playwright fallback browser tests (24 tests)
+# Run Playwright fallback browser tests
 npx playwright test --reporter=list
 ```
+
+---
+
+**© 2026 Dhruv Aggarwal · All rights reserved.** See [LICENSE](LICENSE).

@@ -27,11 +27,13 @@ import java.util.TimeZone;
 public final class ClockCanvasView extends View {
     public static final String[] FACES = {
         "orange", "green", "hub", "minimal", "cal", "liquid", "sky",
-        "world", "blush", "modular", "playful", "nightface", "nightglass", "nightcurve"
+        "world", "blush", "modular", "playful", "nightface", "nightglass", "nightcurve",
+        "kinetic", "matrix"
     };
     public static final String[] FACE_LABELS = {
         "Orange", "Analog", "Hub", "Minimal", "Calendar", "Glass", "Weather",
-        "World", "Blush", "Modular", "Playful", "Night", "Night Glass", "Night Curve"
+        "World", "Blush", "Modular", "Playful", "Night", "Night Glass", "Night Curve",
+        "Kinetic", "Matrix"
     };
 
     private final SyncEngine sync;
@@ -63,7 +65,9 @@ public final class ClockCanvasView extends View {
             if (!running) return;
             invalidate();
             long interval = ("green".equals(face) || "hub".equals(face) || "blush".equals(face))
-                && !"eco".equals(sync.getPerfMode()) ? 1000L : 5000L;
+                && !"eco".equals(sync.getPerfMode()) ? 1000L
+                : (("liquid".equals(face) || "minimal".equals(face) || "kinetic".equals(face) || "matrix".equals(face) || "nightglass".equals(face) || "nightcurve".equals(face))
+                    && !"eco".equals(sync.getPerfMode()) ? 70L : 5000L);
             handler.postDelayed(this, interval);
         }
     };
@@ -158,6 +162,8 @@ public final class ClockCanvasView extends View {
         else if ("nightface".equals(face)) drawNight(c, w, h, compact, (use24h ? "24H" : ap) + "  •  " + dateLine);
         else if ("nightglass".equals(face)) drawNightGlass(c, w, h, compact, use24h ? "24H" : ap, dateLine);
         else if ("nightcurve".equals(face)) drawNightCurve(c, w, h, compact, use24h ? "NIGHT • 24H" : "NIGHT • " + ap, dateLine.toUpperCase(Locale.US));
+        else if ("kinetic".equals(face)) drawKinetic(c, w, h, use24h ? pad2(hr24) : String.valueOf(hr12), pad2(min), use24h ? "24H" : ap, dateLine);
+        else if ("matrix".equals(face)) drawMatrix(c, w, h, fullTime, dateLine);
         else drawOrange(c, w, h, hr12, hr24, min, ap, cal);
     }
 
@@ -295,7 +301,20 @@ public final class ClockCanvasView extends View {
     }
 
     private void drawMinimal(Canvas c, int w, int h, String timeStr, String dateLine) {
-        c.drawColor(Color.parseColor("#101217"));
+        c.drawColor(Color.parseColor("#0D1017"));
+        // Kinetic concentric pulse rings (v2 motion reference)
+        double pt = "eco".equals(sync.getPerfMode()) ? 0.35 : ((System.currentTimeMillis() * 0.00055) % 1.0);
+        p.setStyle(Paint.Style.STROKE);
+        float maxR = Math.max(w, h) * 0.56f;
+        for (int r = 0; r < 4; r++) {
+            float phase = (float) ((pt + r * 0.25) % 1.0);
+            float rad = maxR * (0.18f + 0.82f * phase);
+            int alpha = Math.max(0, Math.round(78f * (1f - phase)));
+            p.setColor(Color.argb(alpha, 122, 224, 255));
+            p.setStrokeWidth(Math.max(2f, 10f * phase));
+            c.drawCircle(w * 0.5f, h * 0.5f, rad, p);
+        }
+        p.setStyle(Paint.Style.FILL);
         p.setColor(Color.parseColor("#f5f5f7"));
         p.setTypeface(tfLight);
         p.setTextAlign(Paint.Align.CENTER);
@@ -351,9 +370,30 @@ public final class ClockCanvasView extends View {
         c.drawRect(0, 0, w, h, p);
         p.setShader(null);
         if (bgBitmap != null && !bgBitmap.isRecycled()) {
-            drawBitmapCover(c, bgBitmap, w, h, 210);
+            drawBitmapCover(c, bgBitmap, w, h, 165);
         }
-        p.setColor(Color.argb(215, 255, 255, 255));
+        // Vertical fluted reeded glass panes with moving prism sheen (v1 motion reference)
+        double tt = "eco".equals(sync.getPerfMode()) ? 0.8 : (System.currentTimeMillis() * 0.0011);
+        int cols = 8;
+        float colW = (float) w / cols;
+        int[] stripeCols = {
+            Color.parseColor("#0C1966"), Color.parseColor("#1D39BA"), Color.parseColor("#3556DE"),
+            Color.parseColor("#576BF0"), Color.parseColor("#8874FF"), Color.parseColor("#B593FF"),
+            Color.parseColor("#D4B8FF"), Color.parseColor("#9B86F5")
+        };
+        float wavePos = (float) (0.5 + 0.5 * Math.sin(tt * 0.7)) * w;
+        for (int i = 0; i < cols; i++) {
+            float x0 = i * colW, x1 = x0 + colW;
+            float dist = Math.abs((x0 + colW * 0.5f) - wavePos) / (w * 0.55f);
+            float lum = Math.max(0f, 1f - dist);
+            p.setColor(stripeCols[i % stripeCols.length]);
+            p.setAlpha(175 + Math.round(65f * lum));
+            c.drawRect(x0, 0, x1, h, p);
+            p.setColor(Color.argb(38 + Math.round(45f * lum), 255, 255, 255));
+            c.drawRect(x0, 0, x0 + 2f, h, p);
+        }
+        p.setAlpha(255);
+        p.setColor(Color.argb(238, 255, 255, 255));
         p.setTypeface(tfBold);
         p.setTextAlign(Paint.Align.CENTER);
         float sz = Math.min(h * 0.34f, w * 0.26f);
@@ -508,12 +548,20 @@ public final class ClockCanvasView extends View {
         c.drawRect(0, 0, w, h, p);
         p.setShader(null);
 
+        // Breathing coral-mint glass orb glow behind frosted bezel
+        double nt = "eco".equals(sync.getPerfMode()) ? 0.5 : (System.currentTimeMillis() * 0.0011);
+        float pulseR = h * (0.30f + 0.03f * (float) Math.sin(nt));
+        p.setColor(Color.argb(34, 255, 92, 106));
+        c.drawCircle(w * (0.48f + 0.04f * (float) Math.cos(nt * 0.7)), h * 0.45f, pulseR, p);
+        p.setColor(Color.argb(24, 94, 247, 197));
+        c.drawCircle(w * (0.56f + 0.05f * (float) Math.sin(nt * 0.9)), h * 0.52f, h * 0.22f, p);
+
         p.setColor(Color.argb(145, 28, 22, 28));
         rf.set(w * 0.04f, h * 0.10f, w * 0.96f, h * 0.86f);
         c.drawRoundRect(rf, 44f, 44f, p);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2f);
-        p.setColor(Color.argb(65, 255, 255, 255));
+        p.setColor(Color.argb(82, 255, 255, 255));
         c.drawRoundRect(rf, 44f, 44f, p);
         p.setStyle(Paint.Style.FILL);
 
@@ -535,12 +583,18 @@ public final class ClockCanvasView extends View {
         c.drawRect(0, 0, w, h, p);
         p.setShader(null);
 
+        double ct = "eco".equals(sync.getPerfMode()) ? 0.5 : (System.currentTimeMillis() * 0.0009);
+        p.setColor(Color.argb(28, 128, 114, 255));
+        c.drawCircle(w * (0.34f + 0.05f * (float) Math.sin(ct)), h * 0.36f, h * 0.24f, p);
+        p.setColor(Color.argb(24, 94, 247, 197));
+        c.drawCircle(w * (0.68f + 0.04f * (float) Math.cos(ct * 1.2)), h * 0.62f, h * 0.19f, p);
+
         p.setColor(Color.argb(135, 22, 24, 40));
         rf.set(w * 0.04f, h * 0.08f, w * 0.96f, h * 0.88f);
         c.drawRoundRect(rf, 48f, 48f, p);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2f);
-        p.setColor(Color.argb(58, 255, 255, 255));
+        p.setColor(Color.argb(74, 255, 255, 255));
         c.drawRoundRect(rf, 48f, 48f, p);
         p.setStyle(Paint.Style.FILL);
 
@@ -565,6 +619,80 @@ public final class ClockCanvasView extends View {
         p.setColor(Color.parseColor("#d7d0ff"));
         p.setTextSize(Math.min(h * 0.036f, 18f));
         c.drawText(badge, w / 2f, h * 0.84f, p);
+    }
+
+    private void drawKinetic(Canvas c, int w, int h, String hrStr, String minStr, String ap, String dateLine) {
+        c.drawColor(Color.parseColor("#0A1D36"));
+        // 5 kinetic vertical gradient louvers gliding behind bold editorial numerals (v5 motion reference)
+        double t = "eco".equals(sync.getPerfMode()) ? 0.6 : (System.currentTimeMillis() * 0.0012);
+        int cols = 5;
+        float cw = (float) w / cols;
+        int[][] grads = {
+            {Color.parseColor("#1D84DF"), Color.parseColor("#6AC0FF")},
+            {Color.parseColor("#0B2A4F"), Color.parseColor("#3596EE")},
+            {Color.parseColor("#D6EAFF"), Color.parseColor("#3B9BF4")},
+            {Color.parseColor("#1B7DD8"), Color.parseColor("#07162A")},
+            {Color.parseColor("#54AFF8"), Color.parseColor("#DFF1FF")}
+        };
+        for (int i = 0; i < cols; i++) {
+            float shift = h * 0.24f * (float) Math.sin(t + i * 1.15);
+            Shader s = new LinearGradient(0, shift - h * 0.25f, 0, h + shift + h * 0.25f, grads[i][0], grads[i][1], Shader.TileMode.CLAMP);
+            p.setShader(s);
+            c.drawRect(i * cw, 0, (i + 1) * cw + 1f, h, p);
+        }
+        p.setShader(null);
+        p.setColor(Color.argb(26, 0, 0, 0));
+        c.drawRect(0, 0, w, h, p);
+
+        p.setTypeface(tfBold);
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setColor(Color.WHITE);
+        float sz = Math.min(h * 0.36f, w * 0.27f);
+        p.setTextSize(sz);
+        c.drawText(hrStr, w * 0.5f, h * 0.44f, p);
+        c.drawText(minStr, w * 0.5f, h * 0.44f + sz * 0.85f, p);
+        p.setTextSize(Math.min(h * 0.044f, 22f));
+        p.setColor(Color.argb(225, 255, 255, 255));
+        c.drawText(ap + "  ·  " + dateLine, w * 0.5f, h * 0.86f, p);
+    }
+
+    private void drawMatrix(Canvas c, int w, int h, String fullTime, String dateLine) {
+        c.drawColor(Color.BLACK);
+        // Pitch-black Swiss geometric diamond marker grid (v3 motion reference)
+        double t = "eco".equals(sync.getPerfMode()) ? 0.5 : (System.currentTimeMillis() * 0.0018);
+        int gCols = 6, gRows = 4;
+        float dx = w / (float) (gCols + 1), dy = h / (float) (gRows + 1);
+        for (int r = 1; r <= gRows; r++) {
+            for (int col = 1; col <= gCols; col++) {
+                float px = col * dx, py = r * dy;
+                double pulse = 0.5 + 0.5 * Math.sin(t + col * 0.7 + r * 0.9);
+                p.setColor(Color.argb(70 + Math.round(165f * (float) pulse), 255, 255, 255));
+                c.save();
+                c.rotate(45f, px, py);
+                float sz = 4.2f + 2.5f * (float) pulse;
+                rf.set(px - sz, py - sz, px + sz, py + sz);
+                c.drawRect(rf, p);
+                c.restore();
+            }
+        }
+        // Center Swiss frosted obsidian tile + corner hairline watermark
+        p.setColor(Color.argb(228, 12, 14, 18));
+        rf.set(w * 0.24f, h * 0.28f, w * 0.76f, h * 0.70f);
+        c.drawRoundRect(rf, 24f, 24f, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.5f);
+        p.setColor(Color.argb(75, 255, 255, 255));
+        c.drawRoundRect(rf, 24f, 24f, p);
+        p.setStyle(Paint.Style.FILL);
+
+        p.setTypeface(tfBold);
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setColor(Color.WHITE);
+        p.setTextSize(Math.min(h * 0.19f, w * 0.12f));
+        c.drawText(fullTime, w * 0.5f, h * 0.51f, p);
+        p.setColor(Color.parseColor("#B8BEC8"));
+        p.setTextSize(Math.min(h * 0.042f, 20f));
+        c.drawText(dateLine + "  ·  © Dhruv Aggarwal", w * 0.5f, h * 0.62f, p);
     }
 
     private void drawClockHands(Canvas c, float cx, float cy, float rad, Calendar cal, int hCol, int mCol, int sCol, int hubCol) {

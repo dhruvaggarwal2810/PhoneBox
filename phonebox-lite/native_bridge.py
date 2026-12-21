@@ -105,9 +105,12 @@ class NativeBridge:
         if not self.server.media:
             return {"available": False}
         if touch_media or not hasattr(self.server.media, "peek_passive"):
-            m = dict(self.server.media.snapshot())
+            raw_m = self.server.media.snapshot()
         else:
-            m = dict(self.server.media.peek_passive())
+            raw_m = self.server.media.peek_passive()
+        if hasattr(self.server, "enrich_media"):
+            return self.server.enrich_media(raw_m, strip_b64=True)
+        m = dict(raw_m)
         art = m.pop("artwork", "")
         if isinstance(art, str) and art.startswith("data:image/"):
             m["artId"] = hashlib.sha256(
@@ -418,10 +421,14 @@ class NativeBridge:
                 return {"ok": False}
             m = self.server.media.snapshot()
             art = m.get("artwork") or ""
-            if not isinstance(art, str) or not art.startswith("data:image/"):
-                return {"ok": False}
-            head, b64 = art.split(",", 1)
-            return {"ok": True, "b64": b64, "mime": "image/png" if "png" in head else "image/jpeg"}
+            if isinstance(art, str) and art.startswith("data:image/"):
+                head, b64 = art.split(",", 1)
+                return {"ok": True, "b64": b64, "mime": "image/png" if "png" in head else "image/jpeg"}
+            fb_fn = getattr(self.server, "get_fallback_art_cached", None)
+            fb = fb_fn(m.get("title", ""), m.get("artist", ""), m.get("album", ""), trigger_fetch=False) if fb_fn else None
+            if fb:
+                return {"ok": True, "b64": base64.b64encode(fb[0]).decode("ascii"), "mime": fb[1]}
+            return {"ok": False}
         if path.startswith("/wallpapers/"):
             name = os.path.basename(urllib.parse.unquote(path[12:].split("?", 1)[0]))
             p = self.server.wallpaper_dir / name

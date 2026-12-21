@@ -93,9 +93,9 @@ $form.ForeColor = [System.Drawing.Color]::FromArgb(245, 245, 247)
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 10)
 
 $titleLbl = New-Object System.Windows.Forms.Label
-$titleLbl.Text = 'PhoneBox Lite'
+$titleLbl.Text = 'PhoneBox · © Dhruv Aggarwal'
 $titleLbl.Location = New-Object System.Drawing.Point(22, 18)
-$titleLbl.Size = New-Object System.Drawing.Size(180, 28)
+$titleLbl.Size = New-Object System.Drawing.Size(210, 28)
 $titleLbl.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 14)
 $form.Controls.Add($titleLbl)
 

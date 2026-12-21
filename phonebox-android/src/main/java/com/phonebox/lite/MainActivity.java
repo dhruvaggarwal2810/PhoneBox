@@ -530,9 +530,12 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
             }
         }
 
+        if (homePanel != null) homePanel.setActive("home".equals(tab));
         if (clockView != null) clockView.setActive("clock".equals(tab));
         if (robotView != null) robotView.setActive("robot".equals(tab));
         if (musicPanel != null) musicPanel.setActive("music".equals(tab));
+        if (horoscopePanel != null) horoscopePanel.setActive("horoscope".equals(tab));
+        if (appsPanel != null) appsPanel.setActive("apps".equals(tab));
         if (focusPanel != null) focusPanel.setActive("focus".equals(tab));
         if (photosPanel != null && !"photos".equals(tab)) photosPanel.stopSlideshow();
 
@@ -681,9 +684,12 @@ public final class MainActivity extends Activity implements SyncEngine.Listener,
     protected void onPause() {
         super.onPause();
         uiHandler.removeCallbacks(ambientClockMinuteTick);
+        if (homePanel != null) homePanel.setActive(false);
         if (clockView != null) clockView.setActive(false);
         if (robotView != null) robotView.setActive(false);
         if (musicPanel != null) musicPanel.setActive(false);
+        if (horoscopePanel != null) horoscopePanel.setActive(false);
+        if (appsPanel != null) appsPanel.setActive(false);
         if (focusPanel != null) focusPanel.setActive(false);
         if (photosPanel != null) photosPanel.stopSlideshow();
     }
