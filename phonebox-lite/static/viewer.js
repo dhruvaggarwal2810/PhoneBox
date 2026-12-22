@@ -20,7 +20,8 @@
     var ntPhotoOptions = { mode: 'auto', interval: 30, x: 50, y: 50, clock: 'top', shade: 15 };
     var ntViewChanged = 0, ntViewBusy = false, ntHideDelay = Number(readStore('pbl-nt-hide', '5')), ntTimeFormat = readStore('pbl-nt-time', '12');
     var ntControlTimer, tbTimer = null, ntSwipePt = null, ntCalKey = '', ntLastOkAt = 0;
-    var ntTodos = [], ntWeather = {}, ntStats = {}, ntRoutines = {}, ntManualAt = 0, ntVizOn = readStore('pbl-nt-viz', 'on') !== 'off';
+    var ntTodos = [], ntReminders = [], ntWeather = {}, ntStats = {}, ntRoutines = {}, ntManualAt = 0, ntVizOn = readStore('pbl-nt-viz', 'on') !== 'off';
+    var ntFailedArtUrl = '';
     var wantFullscreen = readStore('pbl-want-fs', 'no') === 'yes', fsTriedAuto = false;
     var ntLastPaneCls = '', ntLastDim = -1, ntLastClockKey = '', ntLastTodosKey = '', ntLastHomeKey = '', ntLastPhotoFitKey = '';
     var ntLyrTimer = null, ntLastWordKey = '', ntWordElems = [];
@@ -37,6 +38,14 @@
     } catch (ignore) {}
 
     function el(id) { return document.getElementById(id); }
+    function escHtml(s) {
+        return String(s === undefined || s === null ? '' : s)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
     function text(id, value) {
         var node = el(id), str = String(value === undefined || value === null ? '' : value);
         if (!node || node._pblTxt === str) { return; }
@@ -55,6 +64,10 @@
             xhr.open(data === null ? 'GET' : 'POST', path, true);
             if (data !== null) { xhr.setRequestHeader('Content-Type', 'application/json'); }
             if (key) { xhr.setRequestHeader('X-PhoneBox-Key', key); }
+            if (path === '/api/lite') {
+                xhr.setRequestHeader('X-PhoneBox-Screen', isClockPage(ntPage) ? 'clock' : ntPage);
+                xhr.setRequestHeader('X-PhoneBox-Perf', readStore('pbl-nt-perf', 'balanced') === 'eco' ? 'eco' : 'balanced');
+            }
             xhr.onreadystatechange = function () {
                 var body = null;
                 if (xhr.readyState === 4) { try { body = JSON.parse(xhr.responseText); } catch (ignore) {} finish(xhr.status, body); }
@@ -1168,12 +1181,12 @@
         if (homeKey === ntLastHomeKey) { return; }
         ntLastHomeKey = homeKey;
         if (ntLayout === 'minimal' || ntLayout === 'photo') {
-            alt.innerHTML = '<div style="position:relative;width:100%;height:100%;border-radius:22px;overflow:hidden;background:#000"><img draggable="false" src="' + src + '" style="position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;opacity:.75"><div style="position:relative;z-index:2;text-align:center;top:46%;-webkit-transform:translateY(-50%);transform:translateY(-50%);color:#fff"><div style="font-size:110px;font-size:18vw;font-weight:700;line-height:.95">' + tStr + '</div><div style="font-size:18px;margin-top:8px">' + (ntLayout === 'minimal' && ntWeather.available ? ntWeather.temp + '° ' + ntWeather.condition : '') + '</div></div></div>';
+            alt.innerHTML = '<div style="position:relative;width:100%;height:100%;border-radius:22px;overflow:hidden;background:#000"><img draggable="false" src="' + escHtml(src) + '" style="position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;opacity:.75"><div style="position:relative;z-index:2;text-align:center;top:46%;-webkit-transform:translateY(-50%);transform:translateY(-50%);color:#fff"><div style="font-size:110px;font-size:18vw;font-weight:700;line-height:.95">' + escHtml(tStr) + '</div><div style="font-size:18px;margin-top:8px">' + (ntLayout === 'minimal' && ntWeather.available ? escHtml(ntWeather.temp + '° ' + (ntWeather.condition || '')) : '') + '</div></div></div>';
             return;
         }
         var cpuStr = typeof ntStats.cpu === 'number' ? Math.round(ntStats.cpu) + '%' : '--%';
         var wStr = ntWeather.available ? (ntWeather.temp + '° ' + (ntWeather.condition || '')) : '--';
-        alt.innerHTML = '<table class="nt-grid"><tr><td class="nt-cell nt-clock-cell"><div class="nt-h-time">' + tStr + '</div><div class="nt-h-sub">' + wStr + '</div></td><td class="nt-cell"><div class="nt-stat-row">Focus <b>' + textOf('nt-f-time') + '</b><br>CPU <b>' + cpuStr + '</b><br>Tasks <b>' + ntTodos.length + '</b></div></td></tr><tr><td class="nt-cell" colspan="2"><div class="nt-m-title">' + (ntMedia.available ? ntMedia.title : 'Nothing playing') + '</div><div style="opacity:.75">' + (ntMedia.available ? ntMedia.artist : 'Open music on PC') + '</div></td></tr></table>';
+        alt.innerHTML = '<table class="nt-grid"><tr><td class="nt-cell nt-clock-cell"><div class="nt-h-time">' + escHtml(tStr) + '</div><div class="nt-h-sub">' + escHtml(wStr) + '</div></td><td class="nt-cell"><div class="nt-stat-row">Focus <b>' + escHtml(textOf('nt-f-time')) + '</b><br>CPU <b>' + escHtml(cpuStr) + '</b><br>Tasks <b>' + ntTodos.length + '</b></div></td></tr><tr><td class="nt-cell" colspan="2"><div class="nt-m-title">' + escHtml(ntMedia.available ? ntMedia.title : 'Nothing playing') + '</div><div style="opacity:.75">' + escHtml(ntMedia.available ? ntMedia.artist : 'Open music on PC') + '</div></td></tr></table>';
     }
     function textOf(id) { var n = el(id); return n ? (n.textContent || n.innerText || '') : ''; }
 
@@ -1331,7 +1344,9 @@
                 }
                 if (data.settings && data.settings.routines) { ntRoutines = data.settings.routines; }
                 if (data.productivity && Object.prototype.toString.call(data.productivity.todos) === '[object Array]') {
-                    ntTodos = data.productivity.todos; renderNtTodos();
+                    ntTodos = data.productivity.todos;
+                    ntReminders = Object.prototype.toString.call(data.productivity.reminders) === '[object Array]' ? data.productivity.reminders : [];
+                    renderNtTodos();
                 }
                 if (data.media) {
                     var prevKey = (ntMedia.title || '') + '|' + (ntMedia.artist || '');
@@ -1351,12 +1366,16 @@
                     var playGlyph = ntMedia.status === 'Playing' ? '\u275A\u275A' : '\u25B6';
                     text('nt-h-play', playGlyph); text('nt-m-play', playGlyph); text('nt-mf-play', playGlyph);
                     var artUrl = ntMedia.artId ? '/api/media/art?id=' + ntMedia.artId : '';
-                    el('nt-h-art').style.display = el('nt-m-art').style.display = artUrl ? 'block' : 'none';
-                    if (artUrl && el('nt-h-art').getAttribute('data-art') !== artUrl) {
+                    var showArt = Boolean(artUrl && artUrl !== ntFailedArtUrl);
+                    el('nt-h-art').style.display = el('nt-m-art').style.display = showArt ? 'block' : 'none';
+                    if (showArt && el('nt-h-art').getAttribute('data-art') !== artUrl) {
                         el('nt-h-art').setAttribute('data-art', artUrl);
                         el('nt-h-art').src = el('nt-m-art').src = artUrl;
+                    } else if (!artUrl) {
+                        ntFailedArtUrl = '';
+                        el('nt-h-art').removeAttribute('data-art');
                     }
-                    el('nt-art-placeholder').style.display = artUrl ? 'none' : 'block';
+                    el('nt-art-placeholder').style.display = showArt ? 'none' : 'block';
                     el('nt-h-play').disabled = el('nt-m-play').disabled = el('nt-mf-play').disabled = !ntMedia.available || ntMedia.canToggle === false;
                     if (el('nt-h-prev')) { el('nt-h-prev').disabled = !ntMedia.available || ntMedia.canPrevious === false; }
                     if (el('nt-h-next')) { el('nt-h-next').disabled = !ntMedia.available || ntMedia.canNext === false; }
@@ -1367,7 +1386,7 @@
                     else if (ntPage === 'music' && (tKey !== ntLyricsKey || (ntLyricsRetry && new Date().getTime() >= ntLyricsRetry))) { ntLyricsRetry = 0; ntLoadLyrics(tKey); }
                     if (ntPage === 'music') { ntSyncLyrics(); updateMusicLiveTimer(); }
                 }
-                if (data.horoscope && !ntHoroData && (!data.horoscope.sign || data.horoscope.sign === 'scorpio')) {
+                if (data.horoscope && (!ntHoroData || (ntHoroData.source !== 'live' && data.horoscope.source === 'live')) && (!data.horoscope.sign || data.horoscope.sign === 'scorpio')) {
                     ntHoroData = data.horoscope;
                     ntHoroSign = 'scorpio'; saveStore('pbl-nt-horo-sign', 'scorpio');
                     if (ntPage === 'horoscope') { renderNtHoroscope(); }
@@ -1444,12 +1463,12 @@
         var cats = ['All'], seenCat = {};
         for (var i = 0; i < ntWpItems.length; i++) { if (!seenCat[ntWpItems[i].category]) { seenCat[ntWpItems[i].category] = true; cats.push(ntWpItems[i].category); } }
         var html = '<div class="nt-m-head"><strong>Wallpaper Library (' + ntWpItems.length + ')</strong><div class="nt-m-acts"><button id="nt-w-menu">Menu</button><button id="nt-w-close">Close</button></div></div><div class="nt-m-body"><div style="margin-bottom:10px">';
-        for (var c = 0; c < cats.length; c++) { html += '<button class="nt-sbtn ' + (ntWpCat === cats[c] ? 'sel' : '') + '" data-wc="' + cats[c] + '">' + cats[c] + '</button>'; }
+        for (var c = 0; c < cats.length; c++) { html += '<button class="nt-sbtn ' + (ntWpCat === cats[c] ? 'sel' : '') + '" data-wc="' + escHtml(cats[c]) + '">' + escHtml(cats[c]) + '</button>'; }
         html += '<button class="nt-sbtn" id="nt-w-auto">Use PC/Album Auto</button></div><div>';
         for (var j = 0; j < ntWpItems.length; j++) {
             var it = ntWpItems[j];
             if (ntWpCat === 'All' || ntWpCat === it.category) {
-                html += '<button class="nt-wp-thumb ' + (ntWpUrl === it.url ? 'sel' : '') + '" data-wurl="' + it.url + '"><img draggable="false" src="' + it.url + '" alt=""><span>' + it.name + '</span></button>';
+                html += '<button class="nt-wp-thumb ' + (ntWpUrl === it.url ? 'sel' : '') + '" data-wurl="' + escHtml(it.url) + '"><img draggable="false" src="' + escHtml(it.url) + '" alt=""><span>' + escHtml(it.name) + '</span></button>';
             }
         }
         m.innerHTML = html + '</div></div>'; m.style.display = 'block';
@@ -1524,7 +1543,7 @@
         var html = '';
         for (var i = 0; i < ntTodos.length; i++) {
             var t = ntTodos[i];
-            html += '<div class="nt-trow"><button type="button" data-nti="' + i + '" style="min-height:36px;margin-right:8px">' + (t.done ? '✓' : '○') + '</button><span>' + t.text + '</span></div>';
+            html += '<div class="nt-trow"><button type="button" data-nti="' + i + '" style="min-height:36px;margin-right:8px">' + (t.done ? '✓' : '○') + '</button><span>' + escHtml(t.text) + '</span></div>';
         }
         box.innerHTML = html || '<p style="opacity:.6">No tasks yet.</p>';
         var bs = box.querySelectorAll('[data-nti]');
@@ -1532,7 +1551,7 @@
             bs[j].onclick = function () {
                 var idx = Number(this.getAttribute('data-nti'));
                 ntTodos[idx].done = !ntTodos[idx].done; renderNtTodos();
-                request('/api/productivity', { todos: ntTodos, reminders: [] }, function () {});
+                request('/api/productivity', { todos: ntTodos, reminders: ntReminders }, function () {});
             };
         }
     }
@@ -1580,6 +1599,7 @@
     el('nt-p-img').onload = el('nt-p-foreground').onload = el('nt-h-photo').onload = function () { ntLastPhotoFitKey = ''; fitNtPhotos(); };
     el('nt-m-art').onload = tintMusicFromArt;
     el('nt-m-art').onerror = el('nt-h-art').onerror = function () {
+        ntFailedArtUrl = el('nt-h-art').getAttribute('data-art') || '';
         el('nt-h-art').removeAttribute('data-art');
         el('nt-m-art').style.display = el('nt-h-art').style.display = 'none';
         el('nt-art-placeholder').style.display = 'block';
@@ -1599,6 +1619,11 @@
     }
 
     function handleNtGesture(dx, dy, sy, tgt) {
+        var chk = tgt;
+        while (chk && chk.id !== 'native-pane') {
+            if (chk.id === 'nt-modal' || chk.id === 'nt-settings') { return; }
+            chk = chk.parentNode;
+        }
         var boxH = viewportSize().height || 600;
         var inLyrics = ntPage === 'music' && tgt && (tgt.id === 'nt-lyr-box' || (tgt.parentNode && (tgt.parentNode.id === 'nt-lyr-box' || tgt.parentNode.id === 'nt-lyr-list' || (tgt.parentNode.parentNode && tgt.parentNode.parentNode.id === 'nt-lyr-list'))));
         var sc = el('nt-lyr-box'), atBottom = sc ? (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 16) : true;
@@ -1793,7 +1818,7 @@
         var val = (el('nt-todo-in').value || '').replace(/^\s+|\s+$/g, '');
         if (!val) { return; }
         ntTodos.unshift({ id: String(new Date().getTime()), text: val, done: false }); el('nt-todo-in').value = '';
-        renderNtTodos(); request('/api/productivity', { todos: ntTodos, reminders: [] }, function () {});
+        renderNtTodos(); request('/api/productivity', { todos: ntTodos, reminders: ntReminders }, function () {});
     };
 
     /* --- Toolbar, Pairing & Fullscreen --- */
@@ -1891,6 +1916,6 @@
     window.onerror = function (m, u, l) { sendClientLog('JS_ERR: ' + m + ' @' + l); };
 
     key = readStore('pbl-key', '');
-    size(false);
+    if (tabletMode) { fitNtNightClocks(); }
     if (key) { sendClientLog('BOOT'); session(); } else { pair(); }
 }());

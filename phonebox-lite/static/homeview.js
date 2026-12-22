@@ -66,6 +66,9 @@
   let lyricsFollow = true, lyricsRetry = 0, lyricsGeneration = 0, manualOverrideAt = 0;
   let lyricWordSpans = [], lastWordKey = '';
   let prodData = { todos: [], reminders: [] }, swStart = 0, swElapsed = 0, swRunning = false;
+  function escHtml(s) {
+    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const GLYPHS = {
@@ -194,9 +197,19 @@
     clearTimeout(toast.timeout); toast.timeout = setTimeout(() => $('toast').style.display = 'none', 3200);
   }
   async function api(path, body) {
-    const response = await fetch(path, { method: body ? 'POST' : 'GET', headers: {
-      'X-PhoneBox-Key': key, ...(body ? { 'Content-Type': 'application/json' } : {})
-    }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(6000) });
+    const hdrs = {
+      'X-PhoneBox-Key': key,
+      ...(path === '/api/state' ? { 'X-PhoneBox-Screen': view } : {}),
+      ...(body ? { 'Content-Type': 'application/json' } : {})
+    };
+    const response = await fetch(path, { method: body ? 'POST' : 'GET', headers: hdrs, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(6000) });
+    if (response.status === 409) {
+      const conflict = await response.json().catch(() => null);
+      const err = new Error('Sync conflict');
+      err.status = 409;
+      err.conflict = conflict;
+      throw err;
+    }
     if (!response.ok) throw new Error('The desktop companion is unavailable.');
     return response.json();
   }
@@ -249,7 +262,7 @@
     const wStr = weatherData.available ? `${weatherData.temp ?? '--'}° · ${weatherData.condition || ''}` : 'Weather loading';
     const src = selectedWpUrl || (photoRevision ? '/wallpaper/background?v=' + photoRevision : '/wallpapers/preset-city-night.jpg');
     if (layoutMode === 'minimal' || layoutMode === 'photo') {
-      surface.innerHTML = `<div class="hc-minimal" style="height:100%"><img src="${src}" alt=""><div class="hc-overlay"><div class="hc-time">${timeStr}</div><div class="hc-sub">${dateStr}${layoutMode === 'minimal' && weatherData.available ? ' · ' + wStr : ''}</div></div></div>`;
+      surface.innerHTML = `<div class="hc-minimal" style="height:100%"><img src="${escHtml(src)}" alt=""><div class="hc-overlay"><div class="hc-time">${escHtml(timeStr)}</div><div class="hc-sub">${escHtml(dateStr)}${layoutMode === 'minimal' && weatherData.available ? ' · ' + escHtml(wStr) : ''}</div></div></div>`;
       return;
     }
     const defs = {
@@ -272,7 +285,7 @@
       : (settings.widgets && settings.widgets.length ? settings.widgets : Object.keys(defs).slice(0, 6).map(id => ({ id, size: defs[id].size, visible: true })));
     surface.innerHTML = `<div class="hc-grid">${list.filter(w => w.visible && defs[w.id]).map(w => {
       const d = defs[w.id];
-      return `<div class="w-card w-${w.size || d.size}"><div class="w-title">${d.title}</div><div class="w-val">${d.val}</div><div class="w-sub">${d.sub}</div></div>`;
+      return `<div class="w-card w-${escHtml(w.size || d.size)}"><div class="w-title">${escHtml(d.title)}</div><div class="w-val">${escHtml(d.val)}</div><div class="w-sub">${escHtml(d.sub)}</div></div>`;
     }).join('')}</div>`;
   }
 
@@ -679,11 +692,11 @@
       try { const res = await api('/api/wallpapers'); wallpaperCatalog = res.items || []; } catch (_) {}
     }
     const cats = ['All', 'Favorites', ...Array.from(new Set(wallpaperCatalog.map(i => i.category)))];
-    $('wp-cats').innerHTML = cats.map(c => `<button class="${c === activeWpCategory ? 'selected' : ''}" data-cat="${c}">${c}</button>`).join('');
+    $('wp-cats').innerHTML = cats.map(c => `<button class="${c === activeWpCategory ? 'selected' : ''}" data-cat="${escHtml(c)}">${escHtml(c)}</button>`).join('');
     $('wp-cats').querySelectorAll('button').forEach(b => b.onclick = () => { activeWpCategory = b.dataset.cat; openWallpaperLib(); });
     const favs = settings.favorites || [];
     const items = wallpaperCatalog.filter(i => activeWpCategory === 'All' || (activeWpCategory === 'Favorites' ? favs.includes(i.id) : i.category === activeWpCategory));
-    $('wp-grid').innerHTML = items.map(i => `<button class="wp-item ${selectedWpUrl === i.url ? 'selected' : ''}" data-url="${i.url}"><img src="${i.url}" alt="${i.name}"><span>${i.name}</span></button>`).join('');
+    $('wp-grid').innerHTML = items.map(i => `<button class="wp-item ${selectedWpUrl === i.url ? 'selected' : ''}" data-url="${escHtml(i.url)}"><img src="${escHtml(i.url)}" alt="${escHtml(i.name)}"><span>${escHtml(i.name)}</span></button>`).join('');
     $('wp-grid').querySelectorAll('button').forEach(b => b.onclick = () => {
       selectedWpUrl = b.dataset.url; localStorage.setItem('desk-wp-url', selectedWpUrl);
       applyPhotoSource(false); $('wallpaper-modal').hidden = true; toast('Wallpaper updated');
@@ -712,7 +725,7 @@
       </div>
       <div class="set-card"><h2>Performance &amp; Connection</h2>
         <div class="set-row"><span>Render Tier</span><select id="s-tier"><option value="performance">Performance (Static)</option><option value="balanced">Balanced</option><option value="visual">Visual</option></select></div>
-        <div class="set-row"><span>Host</span><span>${lastState.host || 'Desktop'}</span></div>
+        <div class="set-row"><span>Host</span><span>${escHtml(lastState.host || 'Desktop')}</span></div>
       </div>`;
     $('s-layout').value = layoutMode; $('s-tf').value = timeFormat; $('s-hide').value = String(hideDelay);
     $('s-viz').value = mus.visualizer || 'bars'; $('s-lsize').value = lyricSize; $('s-tier').value = perf.tier || 'balanced';
@@ -732,8 +745,9 @@
   $('settings-reset').onclick = async () => {
     try {
       const res = await api('/api/settings/reset', {});
-      settings = res; theme = res.theme || ''; layoutMode = res.layout || 'desk'; hideDelay = 5; timeFormat = 'auto';
+      settings = res; theme = res.theme || ''; layoutMode = res.layout || 'desk'; hideDelay = 5; timeFormat = (res.clock && res.clock.timeFormat) || '12';
       localStorage.setItem('desk-theme', theme); localStorage.setItem('desk-layout', layoutMode);
+      localStorage.setItem('desk-time-format', timeFormat); localStorage.setItem('desk-hide-delay', String(hideDelay));
       renderSettings(); applyStyle(); toast('Defaults restored (notes & photos kept)');
     } catch (_) { toast('Could not reset defaults'); }
   };
@@ -771,7 +785,7 @@
         $('hub-city').textContent = weatherData.city || 'Local Weather';
         $('hub-temp').textContent = (weatherData.temp ?? '--') + '°';
         $('hub-cond').textContent = weatherData.condition || 'Clear';
-        $('sky-forecast').innerHTML = (weatherData.forecast || []).slice(0, 3).map(f => `<div class="sky-fday"><strong>${f.date.slice(5)}</strong><div>${f.high ?? '--'}° / ${f.low ?? '--'}°</div><div>${f.condition}</div></div>`).join('');
+        $('sky-forecast').innerHTML = (weatherData.forecast || []).slice(0, 3).map(f => `<div class="sky-fday"><strong>${escHtml(f.date.slice(5))}</strong><div>${escHtml(f.high ?? '--')}° / ${escHtml(f.low ?? '--')}°</div><div>${escHtml(f.condition)}</div></div>`).join('');
       } else {
         $('sky-host').textContent = data.host || 'Local';
         $('sky-city').textContent = 'SET CITY IN SETUP';
@@ -897,7 +911,7 @@
     $('tasks-pane').hidden = b.dataset.ntab !== 'tasks';
   });
   function renderTodos() {
-    $('todo-list').innerHTML = (prodData.todos || []).map((t, i) => `<div class="todo-row ${t.done?'done':''}"><button class="todo-check" data-ti="${i}">${t.done?'✓':''}</button><span>${t.text}</span><button data-tdel="${i}">×</button></div>`).join('');
+    $('todo-list').innerHTML = (prodData.todos || []).map((t, i) => `<div class="todo-row ${t.done?'done':''}"><button class="todo-check" data-ti="${i}">${t.done?'✓':''}</button><span>${escHtml(t.text)}</span><button data-tdel="${i}">×</button></div>`).join('');
     $('todo-list').querySelectorAll('[data-ti]').forEach(b => b.onclick = async () => { prodData.todos[Number(b.dataset.ti)].done = !prodData.todos[Number(b.dataset.ti)].done; renderTodos(); try { await api('/api/productivity', prodData); } catch (_) {} });
     $('todo-list').querySelectorAll('[data-tdel]').forEach(b => b.onclick = async () => { prodData.todos.splice(Number(b.dataset.tdel), 1); renderTodos(); try { await api('/api/productivity', prodData); } catch (_) {} });
   }
@@ -913,15 +927,15 @@
         const s = date.toLocaleTimeString('en-US', { timeZone: z.tz, hour: '2-digit', minute: '2-digit', hour12: timeFormat !== '24' });
         const hr = Number(date.toLocaleTimeString('en-US', { timeZone: z.tz, hour: '2-digit', hour12: false }));
         const isNight = hr >= 20 || hr < 6;
-        return `<div class="wc-card"><div><div class="wc-city">${z.city}</div><div class="wc-sub">${z.tz}</div></div><div class="wc-time">${s}</div><span class="wc-badge ${isNight?'night':''}">${isNight?'Night':'Day'}</span></div>`;
+        return `<div class="wc-card"><div><div class="wc-city">${escHtml(z.city)}</div><div class="wc-sub">${escHtml(z.tz)}</div></div><div class="wc-time">${escHtml(s)}</div><span class="wc-badge ${isNight?'night':''}">${isNight?'Night':'Day'}</span></div>`;
       }).join('');
     } else if (face === 10) {
       const dateStr = date.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
       $('modular-clock').innerHTML = `
-        <div class="mc-hero"><div class="mc-time">${selectedClock}</div><div class="mc-date"><div>${dateStr}</div><div>${weatherData.available ? weatherData.temp + '° ' + weatherData.condition : ''}</div></div></div>
-        <div class="mc-box"><div class="w-title">Focus</div><div class="w-val">${$('focus-time').textContent}</div><div class="w-sub">${$('focus-label').textContent}</div></div>
-        <div class="mc-box"><div class="w-title">Music</div><div class="w-val" style="font-size:20px">${media.available ? media.title : 'Idle'}</div><div class="w-sub">${media.available ? media.artist : 'No player active'}</div></div>
-        <div class="mc-box"><div class="w-title">System</div><div class="w-val">${Number.isFinite(lastState.cpu)?Math.round(lastState.cpu)+'%':'--%'}</div><div class="w-sub">RAM ${lastState.memory?lastState.memory.percent+'%':'--'}</div></div>`;
+        <div class="mc-hero"><div class="mc-time">${escHtml(selectedClock)}</div><div class="mc-date"><div>${escHtml(dateStr)}</div><div>${weatherData.available ? escHtml(weatherData.temp + '° ' + weatherData.condition) : ''}</div></div></div>
+        <div class="mc-box"><div class="w-title">Focus</div><div class="w-val">${escHtml($('focus-time').textContent)}</div><div class="w-sub">${escHtml($('focus-label').textContent)}</div></div>
+        <div class="mc-box"><div class="w-title">Music</div><div class="w-val" style="font-size:20px">${escHtml(media.available ? media.title : 'Idle')}</div><div class="w-sub">${escHtml(media.available ? media.artist : 'No player active')}</div></div>
+        <div class="mc-box"><div class="w-title">System</div><div class="w-val">${Number.isFinite(lastState.cpu)?Math.round(lastState.cpu)+'%':'--%'}</div><div class="w-sub">RAM ${lastState.memory?escHtml(lastState.memory.percent+'%'):'--'}</div></div>`;
     }
   }
 

@@ -28,6 +28,7 @@ import java.util.Comparator;
  */
 public final class AssetCache {
     private static final long DEFAULT_DISK_CAP_BYTES = 96L * 1024L * 1024L;
+    private static final int MAX_MEM_CACHE_KB = 14336; // 14 MiB cap within 12-16 MiB target
     private final AssetManager assets;
     private final LruCache<String, Bitmap> memCache;
     private final File diskDir;
@@ -39,15 +40,15 @@ public final class AssetCache {
     public AssetCache(Context ctx) {
         this.assets = ctx.getAssets();
         int maxKb = (int) (Runtime.getRuntime().maxMemory() / 1024L);
-        int cacheKb = Math.min(20480, Math.max(4096, maxKb / 6));
+        int cacheKb = Math.min(MAX_MEM_CACHE_KB, Math.max(4096, maxKb / 5));
         this.memCache = new LruCache<String, Bitmap>(cacheKb) {
             @Override
             protected int sizeOf(String key, Bitmap value) {
                 if (value == null) return 1;
-                if (Build.VERSION.SDK_INT >= 19) {
-                    return Api19Compat.bitmapByteCount(value) / 1024;
-                }
-                return (value.getRowBytes() * value.getHeight()) / 1024;
+                int bytes = (Build.VERSION.SDK_INT >= 19)
+                    ? Api19Compat.bitmapByteCount(value)
+                    : (value.getRowBytes() * value.getHeight());
+                return Math.max(1, bytes / 1024);
             }
         };
         File chosen = null;
@@ -103,23 +104,6 @@ public final class AssetCache {
         }
     }
 
-    public Bitmap loadOrDecode(String key, byte[] bytes, int targetW, int targetH, boolean rgb565) {
-        String memKey = key + "@" + targetW + "x" + targetH + (rgb565 ? ":565" : "");
-        Bitmap mem = getMemoryBitmap(memKey);
-        if (mem != null) return mem;
-        byte[] raw = bytes;
-        if (raw == null) raw = readSavedPhotoBytes(key);
-        if (raw == null) raw = readBundledAssetBytes(key);
-        if (raw == null) raw = readDiskBytes(key);
-        else if (bytes != null) writeDiskBytes(key, raw);
-        if (raw == null || raw.length == 0) return null;
-        Bitmap decoded = decodeSampled(raw, targetW, targetH, rgb565);
-        if (decoded != null) {
-            memCache.put(memKey, decoded);
-        }
-        return decoded;
-    }
-
     public byte[] readBundledAssetBytes(String keyUrl) {
         if (keyUrl == null || !keyUrl.startsWith("/wallpapers/")) return null;
         String rel = keyUrl.substring(1); // "wallpapers/..."
@@ -144,48 +128,177 @@ public final class AssetCache {
         }
     }
 
-    public byte[] readSavedPhotoBytes(String key) {
-        if (key == null) return null;
-        File f = new File(savedPhotosDir, shaKey(key) + ".bin");
-        if (!f.isFile()) return null;
-        return readFileBytes(f);
+    public boolean isSavedPhotoPath(String keyUrl) {
+        return keyUrl != null && (keyUrl.startsWith("/photo/") || keyUrl.startsWith("/album/") || keyUrl.startsWith("/wallpapers/"));
     }
 
-    public void writeSavedPhotoBytes(String key, byte[] data) {
-        if (key == null || data == null || data.length == 0) return;
-        File f = new File(savedPhotosDir, shaKey(key) + ".bin");
-        try {
-            FileOutputStream fos = new FileOutputStream(f);
-            try {
-                fos.write(data);
-            } finally {
-                fos.close();
+    public File getTargetFileForKey(String key) {
+        File dir = isSavedPhotoPath(key) ? savedPhotosDir : diskDir;
+        return new File(dir, shaKey(key) + ".bin");
+    }
+
+    public File getPartialFileForKey(String key, String contentId) {
+        File dir = isSavedPhotoPath(key) ? savedPhotosDir : diskDir;
+        return new File(dir, shaKey(key) + ".part");
+    }
+
+    public File getHttpTempFileForKey(String key) {
+        File dir = isSavedPhotoPath(key) ? savedPhotosDir : diskDir;
+        return new File(dir, shaKey(key) + ".http.tmp");
+    }
+
+    public void invalidateAssetKey(String key) {
+        if (key == null || key.length() == 0) return;
+        String prefix = key + "@";
+        for (String mk : memCache.snapshot().keySet()) {
+            if (mk != null && (mk.equals(key) || mk.startsWith(prefix))) {
+                memCache.remove(mk);
             }
-        } catch (IOException ignored) {
         }
+        String sk = shaKey(key);
+        File[] dirs = new File[]{savedPhotosDir, diskDir};
+        String[] exts = new String[]{".bin", ".part", ".http.tmp", ".tmp"};
+        for (File d : dirs) {
+            for (String ext : exts) {
+                File f = new File(d, sk + ext);
+                if (f.exists()) f.delete();
+            }
+        }
+    }
+
+    public boolean hasCachedAsset(String key) {
+        if (key == null || key.length() == 0) return false;
+        if (readSavedPhotoFile(key) != null) return true;
+        if (readBundledAssetBytes(key) != null) return true;
+        File df = new File(diskDir, shaKey(key) + ".bin");
+        return df.isFile() && df.length() > 0;
+    }
+
+    public String getAssetProvenance(String key) {
+        if (key == null) return "Included";
+        if (key.startsWith("/photo/") || key.startsWith("/album/")) return "Personal";
+        if (readBundledAssetBytes(key) != null) return "Included";
+        if (readSavedPhotoFile(key) != null || new File(diskDir, shaKey(key) + ".bin").isFile()) return "Downloaded";
+        return "PC";
+    }
+
+    public File readSavedPhotoFile(String key) {
+        if (key == null) return null;
+        File f = new File(savedPhotosDir, shaKey(key) + ".bin");
+        return (f.isFile() && f.length() > 0) ? f : null;
+    }
+
+    public Bitmap decodeExistingAsset(String key, int targetW, int targetH, boolean rgb565) {
+        String memKey = key + "@" + targetW + "x" + targetH + (rgb565 ? ":565" : "");
+        Bitmap mem = getMemoryBitmap(memKey);
+        if (mem != null) return mem;
+        File saved = readSavedPhotoFile(key);
+        if (saved != null) {
+            Bitmap b = decodeSampledFile(saved, targetW, targetH, rgb565);
+            if (b != null) { memCache.put(memKey, b); return b; }
+        }
+        byte[] bundled = readBundledAssetBytes(key);
+        if (bundled != null) {
+            Bitmap b = decodeSampled(bundled, targetW, targetH, rgb565);
+            if (b != null) { memCache.put(memKey, b); return b; }
+        }
+        File disk = new File(diskDir, shaKey(key) + ".bin");
+        if (disk.isFile() && disk.length() > 0) {
+            disk.setLastModified(System.currentTimeMillis());
+            Bitmap b = decodeSampledFile(disk, targetW, targetH, rgb565);
+            if (b != null) { memCache.put(memKey, b); return b; }
+        }
+        return null;
+    }
+
+    private static int calcInSampleSize(int w, int h, int reqW, int reqH) {
+        if (w <= 0 || h <= 0) return 1;
+        int targetW = reqW > 0 ? reqW : w;
+        int targetH = reqH > 0 ? reqH : h;
+        int inSample = 1;
+        if (h > targetH || w > targetW) {
+            int halfH = h / 2;
+            int halfW = w / 2;
+            while ((halfH / inSample) >= targetH && (halfW / inSample) >= targetW) {
+                inSample *= 2;
+            }
+        }
+        // Guard extreme aspect-ratio panoramas from decoding > 2560px wide/tall
+        while ((w / inSample) > 2560 || (h / inSample) > 2560) {
+            inSample *= 2;
+        }
+        return Math.max(1, inSample);
+    }
+
+    public static Bitmap decodeSampledFile(File f, int reqW, int reqH, boolean rgb565) {
+        if (f == null || !f.isFile()) return null;
+        int inSample = 1;
+        try {
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
+            if (opts.outHeight <= 0 || opts.outWidth <= 0) return null;
+            inSample = calcInSampleSize(opts.outWidth, opts.outHeight, reqW, reqH);
+            BitmapFactory.Options real = new BitmapFactory.Options();
+            real.inSampleSize = inSample;
+            real.inPreferredConfig = rgb565 ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
+            real.inDither = rgb565;
+            real.inPreferQualityOverSpeed = !rgb565;
+            real.inPurgeable = true;
+            real.inInputShareable = true;
+            return BitmapFactory.decodeFile(f.getAbsolutePath(), real);
+        } catch (OutOfMemoryError oom) {
+            System.gc();
+            try {
+                BitmapFactory.Options fb = new BitmapFactory.Options();
+                fb.inSampleSize = Math.max(4, inSample * 2);
+                fb.inPreferredConfig = Bitmap.Config.RGB_565;
+                fb.inDither = true;
+                return BitmapFactory.decodeFile(f.getAbsolutePath(), fb);
+            } catch (Throwable ignored) {
+                return null;
+            }
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    public void trimMemory(int level) {
+        if (level >= 40) { // TRIM_MEMORY_BACKGROUND / COMPLETE
+            memCache.evictAll();
+        } else if (level >= 15) { // TRIM_MEMORY_RUNNING_CRITICAL / MODERATE
+            int cur = memCache.size();
+            memCache.trimToSize(Math.max(0, cur / 2));
+        }
+    }
+
+    public int getMemCacheSizeKb() {
+        return memCache.size();
+    }
+
+    public int getMemCacheMaxKb() {
+        return memCache.maxSize();
     }
 
     public int getSavedPhotoCount() {
         File[] files = savedPhotosDir.listFiles();
-        return files != null ? files.length : 0;
+        if (files == null) return 0;
+        int n = 0;
+        for (File f : files) {
+            if (f.isFile() && f.getName().endsWith(".bin")) n++;
+        }
+        return n;
     }
 
     public static Bitmap decodeSampled(byte[] raw, int reqW, int reqH, boolean rgb565) {
+        if (raw == null || raw.length == 0) return null;
+        int inSample = 1;
         try {
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inJustDecodeBounds = true;
             BitmapFactory.decodeByteArray(raw, 0, raw.length, opts);
-            int inSample = 1;
-            int h = opts.outHeight;
-            int w = opts.outWidth;
-            if (h <= 0 || w <= 0) return null;
-            if (h > reqH || w > reqW) {
-                int halfH = h / 2;
-                int halfW = w / 2;
-                while ((halfH / inSample) >= reqH && (halfW / inSample) >= reqW) {
-                    inSample *= 2;
-                }
-            }
+            if (opts.outHeight <= 0 || opts.outWidth <= 0) return null;
+            inSample = calcInSampleSize(opts.outWidth, opts.outHeight, reqW, reqH);
             BitmapFactory.Options real = new BitmapFactory.Options();
             real.inSampleSize = inSample;
             real.inPreferredConfig = rgb565 ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
@@ -198,7 +311,7 @@ public final class AssetCache {
             System.gc();
             try {
                 BitmapFactory.Options fb = new BitmapFactory.Options();
-                fb.inSampleSize = 2;
+                fb.inSampleSize = Math.max(4, inSample * 2);
                 fb.inPreferredConfig = Bitmap.Config.RGB_565;
                 fb.inDither = true;
                 return BitmapFactory.decodeByteArray(raw, 0, raw.length, fb);
@@ -217,21 +330,6 @@ public final class AssetCache {
         return readFileBytes(f);
     }
 
-    public void writeDiskBytes(String key, byte[] data) {
-        if (data == null || data.length == 0) return;
-        File f = new File(diskDir, shaKey(key) + ".bin");
-        try {
-            FileOutputStream fos = new FileOutputStream(f);
-            try {
-                fos.write(data);
-            } finally {
-                fos.close();
-            }
-            evictIfNeeded();
-        } catch (IOException ignored) {
-        }
-    }
-
     public String readCachedLyrics(String trackKey) {
         File f = new File(lyricsDir, shaKey(trackKey) + ".json");
         if (!f.isFile()) return null;
@@ -246,13 +344,19 @@ public final class AssetCache {
 
     public void writeCachedLyrics(String trackKey, String json) {
         if (json == null || json.length() == 0) return;
-        File f = new File(lyricsDir, shaKey(trackKey) + ".json");
+        String base = shaKey(trackKey);
+        File f = new File(lyricsDir, base + ".json");
+        File tmp = new File(lyricsDir, base + ".json.tmp");
         try {
-            FileOutputStream fos = new FileOutputStream(f);
+            FileOutputStream fos = new FileOutputStream(tmp);
             try {
                 fos.write(json.getBytes("UTF-8"));
+                fos.flush();
             } finally {
                 fos.close();
+            }
+            if (!tmp.renameTo(f) && (!f.exists() || !f.delete() || !tmp.renameTo(f))) {
+                tmp.delete();
             }
             File[] files = lyricsDir.listFiles();
             if (files != null && files.length > 48) {
@@ -262,10 +366,11 @@ public final class AssetCache {
                 }
             }
         } catch (IOException ignored) {
+            if (tmp.exists()) tmp.delete();
         }
     }
 
-    private void evictIfNeeded() {
+    public synchronized void evictIfNeeded() {
         File[] files = diskDir.listFiles();
         if (files == null) return;
         long total = 0;
@@ -274,6 +379,8 @@ public final class AssetCache {
         Arrays.sort(files, OLDEST_FIRST);
         for (File f : files) {
             if (total <= (long) (diskCapBytes * 0.78)) break;
+            String n = f.getName();
+            if (!n.endsWith(".bin")) continue;
             long sz = f.length();
             if (f.delete()) total -= sz;
         }
@@ -296,6 +403,13 @@ public final class AssetCache {
         if (a != null) for (File f : a) f.delete();
         File[] b = lyricsDir.listFiles();
         if (b != null) for (File f : b) f.delete();
+        File[] s = savedPhotosDir.listFiles();
+        if (s != null) {
+            for (File f : s) {
+                String n = f.getName();
+                if (n.endsWith(".part") || n.endsWith(".tmp") || n.endsWith(".bak")) f.delete();
+            }
+        }
     }
 
     public long getAvailableStorageBytes() {

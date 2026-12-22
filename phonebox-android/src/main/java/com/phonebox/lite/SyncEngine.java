@@ -4,15 +4,18 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.DhcpInfo;
 import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 
-import android.util.Base64;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -27,12 +30,16 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Lightweight native transport for PhoneBox Lite:
@@ -63,25 +70,56 @@ public final class SyncEngine {
         }
     }
 
+    public interface ControlCallback {
+        void onResult(boolean ok, String message);
+    }
+
+    public interface SyncProgressCallback {
+        void onProgress(int done, int total, String currentItem);
+        void onFinished(boolean cancelled, String summary);
+    }
+
+    public static final class CancelSignal {
+        private final AtomicBoolean cancelled = new AtomicBoolean(false);
+        public void cancel() { cancelled.set(true); }
+        public boolean isCancelled() { return cancelled.get(); }
+    }
+
     private final Context ctx;
     private final SharedPreferences prefs;
     private final AssetCache cache;
+    private final OutboxStore outbox;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService netExec = Executors.newFixedThreadPool(3);
+    private ExecutorService netExec = Executors.newFixedThreadPool(3);
+    private ExecutorService bitmapExec = Executors.newFixedThreadPool(3);
+    private ExecutorService tcpTxExec = Executors.newSingleThreadExecutor();
     private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<Listener>();
+    private final AtomicInteger lifecycleGen = new AtomicInteger(1);
+    private final AtomicInteger discoverGen = new AtomicInteger(0);
+    private final AtomicBoolean flushingOutbox = new AtomicBoolean(false);
+    private final AtomicBoolean flushRequested = new AtomicBoolean(false);
 
     private volatile boolean running = false;
+    private volatile boolean appVisible = true;
     private volatile boolean connected = false;
-    private volatile String transportMode = "Offline"; // "Wi-Fi TCP", "USB ADB", "HTTP Poll", "Offline"
+    private volatile boolean authRevoked = false;
+    private volatile String transportMode = "Offline"; // "Wi-Fi TCP Push", "USB ADB TCP", "Wi-Fi HTTP Fallback", "Offline"
     private volatile String connModePref = "wifi";     // "wifi" | "usb"
     private volatile String perfMode = "balanced";     // "eco" | "balanced" | "visual"
+    private volatile boolean lowBatteryEco = false;
+    private volatile boolean autoBatteryEco = true;
+    private volatile boolean reducedMotion = false;
+    private volatile boolean homeMediaEnabled = true;
     private volatile String currentScreen = "clock";
     private volatile String serverIp = "";
     private volatile int httpPort = 8780;
     private volatile int streamPort = 8781;
     private volatile String pairingKey = "";
+    private volatile String deviceId = "";
     private volatile String pcHostname = "Desktop PC";
     private volatile boolean desktopRendererActive = false;
+    private volatile String lastPairingErrorCode = "";
+    private volatile String lastPairingErrorMsg = "";
 
     private volatile long lastSuccessMs = 0L;
     private volatile long bytesRx = 0L;
@@ -138,41 +176,99 @@ public final class SyncEngine {
     public volatile long focusUpdatedMs = 0L;
     public volatile String noteText = "";
     public volatile JSONArray todos = new JSONArray();
+    private volatile JSONArray cachedReminders = new JSONArray();
     public volatile JSONArray wallpapers = new JSONArray();
     public volatile JSONArray album = new JSONArray();
-    public volatile String horoscopeSign = "scorpio";
+    public volatile long weatherUpdatedMs = 0L;
+    public volatile String focusLabel = "Deep Work";
+    public volatile String horoscopeSign = OfflineHoroscope.DEFAULT_SIGN;
+    public volatile String horoscopeBirthdate = OfflineHoroscope.DEFAULT_BIRTHDATE;
     public volatile JSONObject horoscopeData = null;
+    private volatile long lastHoroscopeRefreshMs = 0L;
 
-    private Socket activeSocket;
-    private OutputStream activeOut;
-    private ServerSocket usbListenSocket;
+    private volatile Socket activeSocket;
+    private volatile OutputStream activeOut;
+    private volatile ServerSocket usbListenSocket;
     private volatile String pendingUsbPin;
     private final Object writeLock = new Object();
     private final ConcurrentHashMap<Integer, FetchWaiter> pendingFetches = new ConcurrentHashMap<Integer, FetchWaiter>();
+    private final ConcurrentHashMap<Integer, AckWaiter> pendingAcks = new ConcurrentHashMap<Integer, AckWaiter>();
+    private final ConcurrentHashMap<Integer, ChunkWaiter> pendingChunks = new ConcurrentHashMap<Integer, ChunkWaiter>();
     private Thread workerThread;
-    private int msgSeq = 1;
+    private final AtomicInteger msgSeq = new AtomicInteger(1);
 
     private static final class FetchWaiter {
         JSONObject resp;
         boolean done;
     }
 
+    private static final class AckWaiter {
+        final String expectedMutationId;
+        final String expectedDocument;
+        JSONObject resp;
+        boolean done;
+
+        AckWaiter(String expectedMutationId, String expectedDocument) {
+            this.expectedMutationId = expectedMutationId;
+            this.expectedDocument = expectedDocument;
+        }
+    }
+
+    private static final class ChunkWaiter {
+        final String pathUrl;
+        final AssetCache cache;
+        ChunkTransfer.Session session;
+        File tempFile;
+        File destFile;
+        String contentId = "";
+        boolean ok = false;
+        boolean done = false;
+        String error = "";
+
+        ChunkWaiter(String pathUrl, AssetCache cache) {
+            this.pathUrl = pathUrl;
+            this.cache = cache;
+        }
+    }
+
     public SyncEngine(Context ctx, AssetCache cache) {
         this.ctx = ctx.getApplicationContext();
         this.cache = cache;
         this.prefs = this.ctx.getSharedPreferences("phonebox_native", Context.MODE_PRIVATE);
+        this.outbox = new OutboxStore(new OutboxStore.BackingStorage() {
+            @Override public String load(String key, String defValue) {
+                return prefs.getString(key, defValue);
+            }
+            @Override public void save(String key, String value) {
+                prefs.edit().putString(key, value).commit();
+            }
+        });
         loadLocalState();
     }
 
     private void loadLocalState() {
         try {
-            serverIp = sanitizeHost(prefs.getString("server_ip", ""));
+            serverIp = SessionAuth.sanitizeHost(prefs.getString("server_ip", ""));
             httpPort = prefs.getInt("http_port", 8780);
             streamPort = prefs.getInt("stream_port", 8781);
             pairingKey = prefs.getString("pairing_key", "");
+            deviceId = prefs.getString("device_id", "");
+            if (deviceId.length() == 0) {
+                deviceId = "pb-tab-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+                prefs.edit().putString("device_id", deviceId).apply();
+            }
             pcHostname = prefs.getString("pc_host", "Desktop PC");
             connModePref = prefs.getString("conn_mode", "wifi");
             perfMode = prefs.getString("perf_mode", "balanced");
+            autoBatteryEco = prefs.getBoolean("auto_battery_eco", true);
+            reducedMotion = prefs.getBoolean("reduced_motion", false);
+            authRevoked = prefs.getBoolean("auth_revoked", false);
+            if (authRevoked) {
+                lastPairingErrorCode = "REVOKED";
+                lastPairingErrorMsg = "Device access revoked or rotated on PC. Re-pair with PIN (local data intact).";
+            }
+            homeMediaEnabled = prefs.getBoolean("home_media_enabled", true);
+            focusLabel = prefs.getString("focus_label", "Deep Work");
             noteText = prefs.getString("note_text", "");
             focusDuration = prefs.getLong("focus_dur", 1500);
             focusLeft = prefs.getLong("focus_left", 1500);
@@ -183,14 +279,19 @@ public final class SyncEngine {
             weatherCond = prefs.getString("weather_cond", "");
             weatherCity = prefs.getString("weather_city", "");
             weatherSunset = prefs.getString("weather_sunset", "--:--");
+            weatherUpdatedMs = prefs.getLong("weather_updated_ms", 0L);
+            horoscopeSign = OfflineHoroscope.normalizeSign(prefs.getString("horoscope_sign", OfflineHoroscope.DEFAULT_SIGN));
+            horoscopeBirthdate = prefs.getString("horoscope_birthdate", OfflineHoroscope.DEFAULT_BIRTHDATE);
         } catch (Throwable ignored) {
         }
-        horoscopeSign = "scorpio";
         try {
+            String todayKey = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new java.util.Date());
             String hj = prefs.getString("horoscope_json", "");
             if (hj.length() > 2) {
                 JSONObject saved = new JSONObject(hj);
-                if ("scorpio".equals(saved.optString("sign", ""))) horoscopeData = saved;
+                if (OfflineHoroscope.shouldAcceptResponse(saved.optString("sign", ""), saved.optString("dateKey", ""), horoscopeSign, todayKey)) {
+                    horoscopeData = saved;
+                }
             }
         } catch (Exception ignored) {
             horoscopeData = null;
@@ -198,8 +299,10 @@ public final class SyncEngine {
         try {
             String t = prefs.getString("todos_json", "[]");
             todos = new JSONArray(t);
+            cachedReminders = new JSONArray(prefs.getString("reminders_json", "[]"));
         } catch (Exception ignored) {
             todos = new JSONArray();
+            cachedReminders = new JSONArray();
         }
         try {
             String w = prefs.getString("wallpapers_json", "[]");
@@ -208,6 +311,65 @@ public final class SyncEngine {
             wallpapers = new JSONArray();
         }
         wallpapers = mergeBundledCatalog(wallpapers);
+
+        // Migrate any legacy pre-outbox pending flags safely into the persistent outbox
+        long now = System.currentTimeMillis();
+        if (prefs.getBoolean("note_pending", false)) {
+            try {
+                JSONObject d = new JSONObject();
+                d.put("text", noteText);
+                outbox.enqueue(OutboxStore.DOC_NOTES, d.toString(), now);
+            } catch (Exception ignored) {}
+            prefs.edit().putBoolean("note_pending", false).apply();
+        }
+        if (prefs.getBoolean("todos_pending", false)) {
+            try {
+                JSONObject d = new JSONObject();
+                d.put("todos", todos);
+                d.put("reminders", new JSONArray());
+                outbox.enqueue(OutboxStore.DOC_PRODUCTIVITY, d.toString(), now);
+            } catch (Exception ignored) {}
+            prefs.edit().putBoolean("todos_pending", false).apply();
+        }
+        if (prefs.getBoolean("focus_pending", false)) {
+            try {
+                JSONObject d = new JSONObject();
+                d.put("duration", focusDuration);
+                d.put("left", focusLeft);
+                d.put("end", focusEndMs);
+                d.put("updated", focusUpdatedMs);
+                outbox.enqueue(OutboxStore.DOC_FOCUS, d.toString(), now);
+            } catch (Exception ignored) {}
+            prefs.edit().putBoolean("focus_pending", false).apply();
+        }
+        restoreDraftsFromOutbox();
+    }
+
+    private void restoreDraftsFromOutbox() {
+        try {
+            String noteDraft = outbox.getLatestDraft(OutboxStore.DOC_NOTES);
+            if (noteDraft != null && noteDraft.length() > 0) {
+                JSONObject o = new JSONObject(noteDraft);
+                noteText = o.optString("text", noteText);
+            }
+        } catch (Exception ignored) {}
+        try {
+            String prodDraft = outbox.getLatestDraft(OutboxStore.DOC_PRODUCTIVITY);
+            if (prodDraft != null && prodDraft.length() > 0) {
+                JSONObject o = new JSONObject(prodDraft);
+                if (o.optJSONArray("todos") != null) todos = o.optJSONArray("todos");
+            }
+        } catch (Exception ignored) {}
+        try {
+            String focusDraft = outbox.getLatestDraft(OutboxStore.DOC_FOCUS);
+            if (focusDraft != null && focusDraft.length() > 0) {
+                JSONObject o = new JSONObject(focusDraft);
+                focusDuration = o.optLong("duration", focusDuration);
+                focusLeft = o.optLong("left", focusLeft);
+                focusEndMs = o.optLong("end", focusEndMs);
+                focusUpdatedMs = o.optLong("updated", focusUpdatedMs);
+            }
+        } catch (Exception ignored) {}
     }
 
     private JSONArray mergeBundledCatalog(JSONArray extra) {
@@ -250,28 +412,100 @@ public final class SyncEngine {
         listeners.remove(l);
     }
 
-    private void notifyConn() {
+    private synchronized ExecutorService ensureExec() {
+        if (netExec == null || netExec.isShutdown()) {
+            netExec = Executors.newFixedThreadPool(3);
+        }
+        return netExec;
+    }
+
+    private synchronized ExecutorService ensureBitmapExec() {
+        if (bitmapExec == null || bitmapExec.isShutdown()) {
+            bitmapExec = Executors.newFixedThreadPool(3);
+        }
+        return bitmapExec;
+    }
+
+    private synchronized ExecutorService ensureTcpTxExec() {
+        if (tcpTxExec == null || tcpTxExec.isShutdown()) {
+            tcpTxExec = Executors.newSingleThreadExecutor();
+        }
+        return tcpTxExec;
+    }
+
+    private boolean submitNet(final Runnable task) {
+        final int gen = lifecycleGen.get();
+        try {
+            ensureExec().execute(new Runnable() {
+                @Override public void run() {
+                    if (gen != lifecycleGen.get()) return;
+                    task.run();
+                }
+            });
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void submitBitmap(final Runnable task) {
+        final int gen = lifecycleGen.get();
+        try {
+            ensureBitmapExec().execute(new Runnable() {
+                @Override public void run() {
+                    if (gen != lifecycleGen.get()) return;
+                    task.run();
+                }
+            });
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void sendTcpLineAsync(final JSONObject obj) {
+        final int gen = lifecycleGen.get();
+        try {
+            ensureTcpTxExec().execute(new Runnable() {
+                @Override public void run() {
+                    if (gen != lifecycleGen.get()) return;
+                    sendTcpLine(obj);
+                }
+            });
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void postMain(final int gen, final Runnable task) {
+        if (gen != lifecycleGen.get()) return;
         main.post(new Runnable() {
-            @Override
-            public void run() {
+            @Override public void run() {
+                if (gen != lifecycleGen.get()) return;
+                task.run();
+            }
+        });
+    }
+
+    private void notifyConn() {
+        final int gen = lifecycleGen.get();
+        postMain(gen, new Runnable() {
+            @Override public void run() {
                 for (Listener l : listeners) l.onConnectionChanged();
             }
         });
     }
 
     private void notifyState(final String what) {
-        main.post(new Runnable() {
-            @Override
-            public void run() {
+        final int gen = lifecycleGen.get();
+        postMain(gen, new Runnable() {
+            @Override public void run() {
                 for (Listener l : listeners) l.onStateUpdated(what);
             }
         });
     }
 
     private void toast(final String msg) {
-        main.post(new Runnable() {
-            @Override
-            public void run() {
+        final int gen = lifecycleGen.get();
+        postMain(gen, new Runnable() {
+            @Override public void run() {
                 for (Listener l : listeners) l.onToast(msg);
             }
         });
@@ -279,6 +513,10 @@ public final class SyncEngine {
 
     public void start() {
         if (running) return;
+        lifecycleGen.incrementAndGet();
+        ensureExec();
+        ensureBitmapExec();
+        ensureTcpTxExec();
         running = true;
         workerThread = new Thread(new Runnable() {
             @Override
@@ -291,10 +529,21 @@ public final class SyncEngine {
 
     public void stop() {
         running = false;
+        lifecycleGen.incrementAndGet();
+        discoverGen.incrementAndGet();
         closeSocket();
         if (workerThread != null) {
             workerThread.interrupt();
         }
+        try {
+            if (netExec != null) netExec.shutdownNow();
+        } catch (Exception ignored) {}
+        try {
+            if (bitmapExec != null) bitmapExec.shutdownNow();
+        } catch (Exception ignored) {}
+        try {
+            if (tcpTxExec != null) tcpTxExec.shutdownNow();
+        } catch (Exception ignored) {}
     }
 
     public void reconnectNow() {
@@ -320,10 +569,52 @@ public final class SyncEngine {
             }
         }
         pendingFetches.clear();
+        for (AckWaiter aw : pendingAcks.values()) {
+            synchronized (aw) {
+                aw.done = true;
+                aw.notifyAll();
+            }
+        }
+        pendingAcks.clear();
+        for (ChunkWaiter cw : pendingChunks.values()) {
+            synchronized (cw) {
+                if (cw.session != null) cw.session.cancel(false); // retain partial for resume
+                cw.done = true;
+                cw.notifyAll();
+            }
+        }
+        pendingChunks.clear();
+        outbox.onTransportDropped(System.currentTimeMillis());
     }
 
     public boolean isPaired() {
         return pairingKey != null && pairingKey.length() == 64;
+    }
+
+    public boolean isAuthRevoked() {
+        return authRevoked;
+    }
+
+    private void markAuthRevoked(String reason) {
+        authRevoked = true;
+        lastPairingErrorCode = "REVOKED";
+        lastPairingErrorMsg = (reason != null && reason.length() > 0)
+            ? reason
+            : "Device key revoked or rotated on PC. Re-pair with PIN (local data preserved).";
+        prefs.edit().putBoolean("auth_revoked", true).apply();
+        outbox.onTransportDropped(System.currentTimeMillis());
+        connected = false;
+        transportMode = "Re-pair Needed";
+        closeSocket();
+        notifyConn();
+        notifyPairing(false, lastPairingErrorMsg);
+    }
+
+    private void clearAuthRevoked() {
+        authRevoked = false;
+        lastPairingErrorCode = "";
+        lastPairingErrorMsg = "";
+        prefs.edit().putBoolean("auth_revoked", false).apply();
     }
 
     public boolean isConnected() {
@@ -347,6 +638,62 @@ public final class SyncEngine {
     public long getReconnectCount() { return reconnectCount; }
     public boolean isDesktopRendererActive() { return desktopRendererActive; }
     public String getPairingKey() { return pairingKey; }
+    public String getDeviceId() { return deviceId; }
+    public String getLastPairingErrorCode() { return lastPairingErrorCode; }
+    public String getLastPairingErrorMsg() { return lastPairingErrorMsg; }
+    public OutboxStore getOutbox() { return outbox; }
+    public boolean isReducedMotion() { return reducedMotion; }
+    public boolean isLowBatteryEco() { return lowBatteryEco; }
+    public boolean isAutoBatteryEco() { return autoBatteryEco; }
+    public boolean isHomeMediaEnabled() { return homeMediaEnabled; }
+    public boolean isEffectiveEco() { return MotionPolicy.isEffectiveEco(perfMode, reducedMotion, lowBatteryEco); }
+
+    public void setReducedMotion(boolean on) {
+        reducedMotion = on;
+        prefs.edit().putBoolean("reduced_motion", on).apply();
+        notifyState("settings");
+    }
+
+    public void setAutoBatteryEco(boolean on) {
+        autoBatteryEco = on;
+        prefs.edit().putBoolean("auto_battery_eco", on).apply();
+        if (!on) setLowBatteryEco(false);
+    }
+
+    public void setLowBatteryEco(boolean low) {
+        boolean effective = autoBatteryEco && low;
+        if (effective != lowBatteryEco) {
+            lowBatteryEco = effective;
+            setScreenAndPerf(null, null);
+            notifyState("settings");
+        }
+    }
+
+    public void setHomeMediaEnabled(boolean enabled) {
+        if (homeMediaEnabled != enabled) {
+            homeMediaEnabled = enabled;
+            prefs.edit().putBoolean("home_media_enabled", enabled).apply();
+            setScreenAndPerf(null, null);
+            notifyState("home");
+        }
+    }
+
+    public void setFocusLabel(String label) {
+        focusLabel = (label != null && label.trim().length() > 0) ? label.trim() : "Deep Work";
+        prefs.edit().putString("focus_label", focusLabel).apply();
+    }
+
+    public void setHoroscopeIdentity(String sign, String birthdate) {
+        String norm = OfflineHoroscope.normalizeSign(sign);
+        horoscopeSign = norm;
+        horoscopeBirthdate = birthdate != null ? birthdate.trim() : "";
+        prefs.edit()
+            .putString("horoscope_sign", horoscopeSign)
+            .putString("horoscope_birthdate", horoscopeBirthdate)
+            .apply();
+        horoscopeData = null;
+        notifyState("horoscope");
+    }
 
     public SharedPreferences getPrefs() { return prefs; }
 
@@ -356,35 +703,36 @@ public final class SyncEngine {
             perfMode = perf;
             prefs.edit().putString("perf_mode", perf).apply();
         }
+        sendStatusLine(appVisible);
+    }
+
+    /** Tell the companion to enter/leave a low-activity screen-off state without changing user settings. */
+    public void setAppVisible(boolean visible) {
+        appVisible = visible;
+        sendStatusLine(visible);
+    }
+
+    private void sendStatusLine(boolean visible) {
         try {
+            String srvScreen = visible ? MotionPolicy.effectiveServerScreen(currentScreen, homeMediaEnabled) : "idle";
+            String srvMode = (!visible || isEffectiveEco()) ? "eco" : perfMode;
             JSONObject obj = new JSONObject();
             obj.put("type", "status");
-            obj.put("screen", currentScreen);
-            obj.put("mode", perfMode);
-            sendTcpLine(obj);
+            obj.put("screen", srvScreen);
+            obj.put("mode", srvMode);
+            sendTcpLineAsync(obj);
         } catch (Exception ignored) {
         }
     }
 
     public static String sanitizeHost(String raw) {
-        if (raw == null) return "";
-        String s = raw.trim();
-        if (s.startsWith("http://")) s = s.substring(7);
-        else if (s.startsWith("https://")) s = s.substring(8);
-        int slash = s.indexOf('/');
-        if (slash >= 0) s = s.substring(0, slash);
-        int colon = s.lastIndexOf(':');
-        if (colon > 0) {
-            String maybePort = s.substring(colon + 1);
-            if (maybePort.matches("\\d{1,5}")) s = s.substring(0, colon);
-        }
-        return s.trim();
+        return SessionAuth.sanitizeHost(raw);
     }
 
     public void setConnConfig(String mode, String ip, int port, int sPort) {
         this.connModePref = mode;
         String cleanIp = sanitizeHost(ip);
-        if (cleanIp.length() > 0) {
+        if (cleanIp.length() > 0 && !("usb".equals(mode) && "127.0.0.1".equals(cleanIp))) {
             this.serverIp = cleanIp;
             prefs.edit().putString("server_ip", this.serverIp).apply();
         }
@@ -392,7 +740,7 @@ public final class SyncEngine {
             this.httpPort = port;
             prefs.edit().putInt("http_port", port).apply();
         }
-        if (sPort > 0) {
+        if (sPort > 0 && !"usb".equals(mode)) {
             this.streamPort = sPort;
             prefs.edit().putInt("stream_port", sPort).apply();
         }
@@ -439,6 +787,14 @@ public final class SyncEngine {
         prefs.edit().putFloat("lyric_offset_" + b, clamped).apply();
     }
 
+    public boolean isKineticLyricsMode() {
+        return prefs.getBoolean("kinetic_lyrics", false);
+    }
+
+    public void setKineticLyricsMode(boolean on) {
+        prefs.edit().putBoolean("kinetic_lyrics", on).apply();
+    }
+
     public interface DiscoverCallback {
         void onFound(List<DiscoveredHost> hosts);
     }
@@ -448,7 +804,9 @@ public final class SyncEngine {
     }
 
     public void discoverHosts(final DiscoverCallback cb) {
-        netExec.execute(new Runnable() {
+        final int dGen = discoverGen.incrementAndGet();
+        final int lGen = lifecycleGen.get();
+        submitNet(new Runnable() {
             @Override
             public void run() {
                 final List<DiscoveredHost> found = new ArrayList<DiscoveredHost>();
@@ -498,13 +856,17 @@ public final class SyncEngine {
                             JSONObject j = new JSONObject(body);
                             if ("phonebox-lite".equals(j.optString("app"))) {
                                 String ip = pkt.getAddress().getHostAddress();
-                                boolean dup = false;
-                                for (DiscoveredHost h : found) { if (h.ip.equals(ip)) dup = true; }
-                                if (!dup) {
-                                    found.add(new DiscoveredHost(j.optString("host", ip), ip, j.optInt("port", 8780), j.optInt("streamPort", 8781)));
+                                synchronized (found) {
+                                    boolean dup = false;
+                                    for (DiscoveredHost h : found) { if (h.ip.equals(ip)) dup = true; }
+                                    if (!dup) {
+                                        found.add(new DiscoveredHost(j.optString("host", ip), ip, j.optInt("port", 8780), j.optInt("streamPort", 8781)));
+                                    }
                                 }
                             }
-                        } catch (Exception timeoutOrBad) {
+                        } catch (org.json.JSONException badPacket) {
+                            continue;
+                        } catch (Exception timeoutOrClosed) {
                             break;
                         }
                     }
@@ -539,26 +901,34 @@ public final class SyncEngine {
                             public void run() {
                                 HttpURLConnection c = null;
                                 try {
-                                    if (!found.isEmpty()) return;
+                                    synchronized (found) { if (!found.isEmpty()) return; }
                                     c = (HttpURLConnection) new URL("http://" + ip + ":" + httpPort + "/api/app/version").openConnection();
                                     c.setConnectTimeout(420);
                                     c.setReadTimeout(450);
                                     if (c.getResponseCode() == 200) {
                                         InputStream is = c.getInputStream();
-                                        ByteArrayOutputStream bos = new ByteArrayOutputStream(256);
-                                        byte[] buf = new byte[256];
-                                        int n = is.read(buf);
-                                        is.close();
-                                        if (n > 0) {
-                                            JSONObject j = new JSONObject(new String(buf, 0, n, "UTF-8"));
-                                            if (j.has("versionCode") && j.has("apkUrl")) {
-                                                synchronized (found) {
-                                                    if (found.isEmpty()) {
-                                                        found.add(new DiscoveredHost(ip, ip, httpPort, streamPort));
-                                                    }
-                                                }
-                                                hitLatch.countDown();
+                                        try {
+                                            ByteArrayOutputStream bos = new ByteArrayOutputStream(256);
+                                            byte[] buf = new byte[256];
+                                            int n;
+                                            while ((n = is.read(buf)) != -1) {
+                                                bos.write(buf, 0, n);
+                                                if (bos.size() > 4096) break;
                                             }
+                                            if (bos.size() > 0) {
+                                                JSONObject j = new JSONObject(new String(bos.toByteArray(), "UTF-8"));
+                                                if (j.has("versionCode") && j.has("apkUrl")) {
+                                                    int sPort = (streamPort > 0 && streamPort != 8783) ? streamPort : 8781;
+                                                    synchronized (found) {
+                                                        if (found.isEmpty()) {
+                                                            found.add(new DiscoveredHost(ip, ip, httpPort, sPort));
+                                                        }
+                                                    }
+                                                    hitLatch.countDown();
+                                                }
+                                            }
+                                        } finally {
+                                            is.close();
                                         }
                                     }
                                 } catch (Throwable ignored) {
@@ -577,9 +947,14 @@ public final class SyncEngine {
                     }
                 }
 
-                main.post(new Runnable() {
+                if (dGen != discoverGen.get() || lGen != lifecycleGen.get()) return;
+                final List<DiscoveredHost> snap;
+                synchronized (found) { snap = new ArrayList<DiscoveredHost>(found); }
+                postMain(lGen, new Runnable() {
                     @Override
-                    public void run() { cb.onFound(found); }
+                    public void run() {
+                        if (dGen == discoverGen.get()) cb.onFound(snap);
+                    }
                 });
             }
         });
@@ -588,27 +963,40 @@ public final class SyncEngine {
     public void pairWithCode(final String rawTargetIp, final int port, final String code) {
         final String targetIp = sanitizeHost(rawTargetIp);
         if (targetIp.length() == 0) {
-            notifyPairing(false, "Enter your Windows PC's Wi-Fi IP address first.");
+            lastPairingErrorCode = "NO_HOST";
+            lastPairingErrorMsg = "Enter your Windows PC's Wi-Fi IP address first.";
+            notifyPairing(false, lastPairingErrorMsg);
             return;
         }
-        netExec.execute(new Runnable() {
+        lastPairingErrorCode = "";
+        lastPairingErrorMsg = "";
+        final int lGen = lifecycleGen.get();
+        submitNet(new Runnable() {
             @Override
             public void run() {
                 if ("usb".equals(connModePref) || "127.0.0.1".equals(targetIp)) {
                     connModePref = "usb";
                     prefs.edit().putString("conn_mode", "usb").apply();
+                    clearAuthRevoked();
                     pendingUsbPin = code;
                     reconnectNow();
-                    // Wait briefly for USB socket accept & pairing or try HTTP if adb reverse exists
                     long end = System.currentTimeMillis() + 3000;
-                    while (System.currentTimeMillis() < end && !isPaired()) {
+                    while (System.currentTimeMillis() < end && pendingUsbPin != null && lGen == lifecycleGen.get()) {
                         sleepQuiet(150);
                     }
-                    if (isPaired()) return;
+                    if (isPaired() && !authRevoked && pendingUsbPin == null) return;
+                    if ("127.0.0.1".equals(targetIp)) {
+                        lastPairingErrorCode = "FIREWALL";
+                        lastPairingErrorMsg = "USB listener armed on tablet port 8783. Run connect-usb.ps1 on your PC to finish pairing.";
+                        notifyPairing(false, lastPairingErrorMsg);
+                        return;
+                    }
                 }
                 try {
                     JSONObject body = new JSONObject();
                     body.put("code", code);
+                    body.put("deviceId", deviceId);
+                    body.put("deviceName", (Build.MANUFACTURER + " " + Build.MODEL).trim());
                     String res = httpRequest("http://" + targetIp + ":" + port + "/api/pair", "POST", body.toString(), null);
                     JSONObject j = new JSONObject(res);
                     String k = j.optString("key", "");
@@ -620,26 +1008,46 @@ public final class SyncEngine {
                         }
                         httpPort = port;
                         streamPort = port + 1;
+                        clearAuthRevoked();
                         prefs.edit().putString("pairing_key", k).putInt("http_port", port).putInt("stream_port", streamPort).apply();
                         notifyPairing(true, "Connected to " + targetIp);
-                        // Stop desktop Chromium renderer cleanly right after pairing in Native Mode
                         notifyNativeModeOnServer();
                         reconnectNow();
                     } else {
-                        notifyPairing(false, j.optString("error", "Invalid pairing code"));
+                        lastPairingErrorCode = "WRONG_PIN";
+                        lastPairingErrorMsg = j.optString("error", "Invalid pairing code");
+                        notifyPairing(false, lastPairingErrorMsg);
                     }
                 } catch (Exception e) {
-                    notifyPairing(false, "Cannot reach " + targetIp + ":" + port + " — check same Wi-Fi & Firewall (" + e.getMessage() + ")");
+                    String em = e.getMessage() != null ? e.getMessage() : "";
+                    if (em.contains("HTTP 429")) {
+                        lastPairingErrorCode = "RATE_LIMITED";
+                        lastPairingErrorMsg = "Too many PIN attempts. Wait 60 seconds and try again.";
+                    } else if (em.contains("HTTP 410")) {
+                        lastPairingErrorCode = "EXPIRED_PIN";
+                        lastPairingErrorMsg = "Pairing PIN expired. Check PC setup for a fresh PIN.";
+                    } else if (em.contains("HTTP 403")) {
+                        lastPairingErrorCode = "WRONG_PIN";
+                        lastPairingErrorMsg = "Incorrect 6-digit PIN. Your PC address was kept.";
+                    } else if (em.toLowerCase(Locale.US).contains("timeout") || em.toLowerCase(Locale.US).contains("refused")) {
+                        lastPairingErrorCode = "FIREWALL";
+                        lastPairingErrorMsg = "Timed out reaching " + targetIp + ":" + port + ". Allow PhoneBox on Private Wi-Fi Firewall.";
+                    } else {
+                        lastPairingErrorCode = "UNREACHABLE";
+                        lastPairingErrorMsg = "Cannot reach " + targetIp + ":" + port + " (" + SessionAuth.redactSecrets(em) + ")";
+                    }
+                    notifyPairing(false, lastPairingErrorMsg);
                 }
             }
         });
     }
 
     private void notifyPairing(final boolean ok, final String msg) {
-        main.post(new Runnable() {
+        final int gen = lifecycleGen.get();
+        postMain(gen, new Runnable() {
             @Override
             public void run() {
-                for (Listener l : listeners) l.onPairingResult(ok, msg);
+                for (Listener l : new ArrayList<Listener>(listeners)) l.onPairingResult(ok, msg);
             }
         });
     }
@@ -647,8 +1055,8 @@ public final class SyncEngine {
     private void notifyNativeModeOnServer() {
         try {
             String host = getEffectiveHost();
-            if (host.length() == 0 || !isPaired()) return;
-            httpRequest("http://" + host + ":" + httpPort + "/screen/mode", "POST", "{\"mode\":\"native\"}", pairingKey);
+            if (host.length() == 0 || !isPaired() || authRevoked) return;
+            httpRequest("http://" + host + ":" + httpPort + "/screen/mode", "POST", "{\"mode\":\"native\"}", pairingKey, deviceId);
         } catch (Exception ignored) {
         }
     }
@@ -657,6 +1065,13 @@ public final class SyncEngine {
         int backoffMs = 1000;
         while (running) {
             boolean usbMode = "usb".equals(connModePref);
+            if (authRevoked && (!usbMode || pendingUsbPin == null)) {
+                connected = false;
+                transportMode = "Re-pair Needed";
+                notifyConn();
+                sleepQuiet(1500);
+                continue;
+            }
             String host = getEffectiveHost();
             if (!usbMode && (host == null || host.length() == 0 || !isPaired())) {
                 setOffline();
@@ -670,66 +1085,93 @@ public final class SyncEngine {
             }
 
             boolean tcpOk = false;
+            Socket localSock = null;
+            ServerSocket localSs = null;
             try {
-                Socket sock;
                 if (usbMode) {
                     // Android 4.2.2 supports `adb forward tcp:8783 tcp:8783` (PC -> Tablet)
-                    ServerSocket ss = new ServerSocket(8783);
-                    ss.setReuseAddress(true);
-                    ss.setSoTimeout(10000);
-                    usbListenSocket = ss;
-                    sock = ss.accept();
-                    try { ss.close(); } catch (Exception ignored) {}
+                    localSs = new ServerSocket();
+                    localSs.setReuseAddress(true);
+                    localSs.bind(new InetSocketAddress(java.net.InetAddress.getByName("127.0.0.1"), 8783));
+                    localSs.setSoTimeout(5000);
+                    usbListenSocket = localSs;
+                    while (running && "usb".equals(connModePref)) {
+                        try {
+                            localSock = localSs.accept();
+                            break;
+                        } catch (java.net.SocketTimeoutException timeout) {
+                            if (!isPaired() && (pendingUsbPin == null || pendingUsbPin.length() != 6)) break;
+                        }
+                    }
+                    try { localSs.close(); } catch (Exception ignored) {}
                     usbListenSocket = null;
-                    sock.setSoTimeout(25000);
-                    sock.setTcpNoDelay(true);
+                    localSs = null;
+                    if (localSock == null || !running || !"usb".equals(connModePref)) {
+                        if (pendingUsbPin != null) backoffMs = 200;
+                        continue;
+                    }
+                    localSock.setSoTimeout(32000);
+                    localSock.setTcpNoDelay(true);
                 } else {
-                    sock = new Socket();
-                    sock.connect(new InetSocketAddress(host, streamPort), 3500);
-                    sock.setSoTimeout(25000);
-                    sock.setTcpNoDelay(true);
+                    localSock = new Socket();
+                    localSock.connect(new InetSocketAddress(host, streamPort), 3500);
+                    localSock.setSoTimeout(32000);
+                    localSock.setTcpNoDelay(true);
                 }
-                activeSocket = sock;
-                activeOut = sock.getOutputStream();
+                activeSocket = localSock;
+                activeOut = localSock.getOutputStream();
 
                 JSONObject auth = new JSONObject();
-                if (!isPaired() && pendingUsbPin != null) {
+                if (pendingUsbPin != null && pendingUsbPin.length() == 6) {
                     auth.put("action", "pair");
                     auth.put("code", pendingUsbPin);
+                    auth.put("deviceId", deviceId);
+                    auth.put("deviceName", (Build.MANUFACTURER + " " + Build.MODEL).trim());
                 } else {
+                    String tsStr = String.valueOf(System.currentTimeMillis());
+                    String nonce = SessionAuth.newNonce();
                     auth.put("key", pairingKey);
+                    auth.put("deviceId", deviceId);
+                    auth.put("ts", tsStr);
+                    auth.put("nonce", nonce);
+                    auth.put("proof", SessionAuth.buildTcpAuthProof(pairingKey, deviceId, tsStr, nonce));
                 }
                 auth.put("client", "android-native");
-                auth.put("screen", currentScreen);
-                auth.put("mode", perfMode);
+                auth.put("screen", appVisible ? MotionPolicy.effectiveServerScreen(currentScreen, homeMediaEnabled) : "idle");
+                auth.put("mode", (!appVisible || isEffectiveEco()) ? "eco" : perfMode);
                 sendTcpLine(auth);
 
-                BufferedReader br = new BufferedReader(new InputStreamReader(sock.getInputStream(), "UTF-8"), 16384);
+                BufferedReader br = new BufferedReader(new InputStreamReader(localSock.getInputStream(), "UTF-8"), 16384);
                 String line;
-                boolean sawHello = false;
+                boolean sawValidSession = false;
                 while (running && (line = br.readLine()) != null) {
                     bytesRx += line.length() + 1;
                     msgCount++;
                     lastSuccessMs = System.currentTimeMillis();
-                    if (!sawHello) {
-                        sawHello = true;
+                    if (handleStreamMessage(line) && !sawValidSession) {
+                        sawValidSession = true;
                         tcpOk = true;
                         backoffMs = 1000;
                         connected = true;
                         transportMode = usbMode ? "USB ADB TCP" : "Wi-Fi TCP Push";
                         notifyConn();
                     }
-                    handleStreamMessage(line);
                 }
-            } catch (Throwable ignored) {
+            } catch (Exception ignored) {
             } finally {
+                if (localSs != null) {
+                    try { localSs.close(); } catch (Exception ignored) {}
+                }
+                if (localSock != null && localSock != activeSocket) {
+                    try { localSock.close(); } catch (Exception ignored) {}
+                }
                 closeSocket();
             }
 
             if (!running) break;
 
             // HTTP fallback poll if TCP socket could not stay open on Wi-Fi
-            if (!tcpOk && !usbMode) {
+            if (!tcpOk && !usbMode && !authRevoked) {
                 if (tryHttpFallbackPoll(host)) {
                     backoffMs = 1500;
                     sleepQuiet("music".equals(currentScreen) ? 650 : 2000);
@@ -738,22 +1180,31 @@ public final class SyncEngine {
             }
             if (connected) {
                 reconnectCount++;
-                setOffline();
+                if (!authRevoked) setOffline();
             }
-            sleepQuiet(backoffMs);
+            if (usbMode && (pendingUsbPin != null || !running)) {
+                backoffMs = 200;
+            }
+            long jitter = Math.abs(System.nanoTime()) % 350L;
+            sleepQuiet(backoffMs + jitter);
             backoffMs = Math.min(8000, backoffMs * 2);
         }
     }
 
     private void setOffline() {
         connected = false;
-        transportMode = "Offline";
+        transportMode = authRevoked ? "Re-pair Needed" : "Offline";
         notifyConn();
     }
 
     private boolean tryHttpFallbackPoll(String host) {
+        if (authRevoked) return false;
         try {
-            String raw = httpRequest("http://" + host + ":" + httpPort + "/api/lite", "GET", null, pairingKey);
+            String srvScreen = appVisible ? MotionPolicy.effectiveServerScreen(currentScreen, homeMediaEnabled) : "idle";
+            String srvPerf = (!appVisible || isEffectiveEco()) ? "eco" : perfMode;
+            String raw = httpRequest("http://" + host + ":" + httpPort + "/api/lite?screen="
+                + java.net.URLEncoder.encode(srvScreen, "UTF-8") + "&perf="
+                + java.net.URLEncoder.encode(srvPerf, "UTF-8"), "GET", null, pairingKey, deviceId);
             bytesRx += raw.length();
             msgCount++;
             lastSuccessMs = System.currentTimeMillis();
@@ -763,14 +1214,24 @@ public final class SyncEngine {
             transportMode = "usb".equals(connModePref) ? "USB HTTP Fallback" : "Wi-Fi HTTP Fallback";
             notifyConn();
             applyTopLevelPayload(j, false);
-            if (!wasConnected) flushPendingOfflineChanges();
+            if (!wasConnected || outbox.getPendingCount() > 0) flushPendingOfflineChanges();
             return true;
         } catch (Exception e) {
+            String em = e.getMessage() != null ? e.getMessage() : "";
+            if (em.startsWith("HTTP 401") && isPaired()) {
+                markAuthRevoked("Device access revoked or key rotated on PC. Re-pair with PIN.");
+            }
             return false;
         }
     }
 
-    private void handleStreamMessage(String line) {
+    private static String safeOptStr(JSONObject o, String key, String fallback) {
+        if (o == null || o.isNull(key)) return fallback;
+        String s = o.optString(key, fallback);
+        return s != null ? s : fallback;
+    }
+
+    private boolean handleStreamMessage(String line) {
         try {
             JSONObject msg = new JSONObject(line);
             String type = msg.optString("type", "");
@@ -779,15 +1240,26 @@ public final class SyncEngine {
                 if (k.length() == 64) {
                     pairingKey = k;
                     pendingUsbPin = null;
+                    clearAuthRevoked();
                     prefs.edit().putString("pairing_key", k).apply();
                     notifyPairing(true, "Paired over USB ADB");
                 }
-            } else if ("error".equals(type) && !isPaired()) {
-                pendingUsbPin = null;
-                notifyPairing(false, msg.optString("error", "Pairing failed"));
+                return false;
+            } else if ("auth_error".equals(type)) {
+                markAuthRevoked(safeOptStr(msg, "error", "Pairing key invalid or revoked."));
+                return false;
+            } else if ("error".equals(type)) {
+                if (!isPaired() || pendingUsbPin != null || authRevoked) {
+                    pendingUsbPin = null;
+                    lastPairingErrorCode = "WRONG_PIN";
+                    lastPairingErrorMsg = safeOptStr(msg, "error", "Pairing failed");
+                    notifyPairing(false, lastPairingErrorMsg);
+                }
+                return false;
             } else if ("hello".equals(type)) {
                 applyTopLevelPayload(msg, true);
-                flushPendingOfflineChanges();
+                if (!authRevoked) flushPendingOfflineChanges();
+                return true;
             } else if ("stats".equals(type)) {
                 JSONObject st = msg.optJSONObject("stats");
                 if (st != null) { applyStats(st); notifyState("stats"); }
@@ -795,21 +1267,69 @@ public final class SyncEngine {
                 JSONObject m = msg.optJSONObject("media");
                 if (m != null) { applyMedia(m); notifyState("media"); }
             } else if ("focus".equals(type)) {
-                if (!prefs.getBoolean("focus_pending", false)) {
+                if (!outbox.hasPending(OutboxStore.DOC_FOCUS) && !outbox.hasConflict(OutboxStore.DOC_FOCUS)) {
+                    long rev = msg.optLong("revision", -1L);
+                    if (rev >= 0L) outbox.setRevision(OutboxStore.DOC_FOCUS, rev);
                     JSONObject f = msg.optJSONObject("focus");
-                    if (f != null) { applyFocus(f); notifyState("focus"); }
+                    if (f != null) { applyFocus(f, false); notifyState("focus"); }
                 }
             } else if ("note".equals(type)) {
-                if (!prefs.getBoolean("note_pending", false)) {
+                if (!outbox.hasPending(OutboxStore.DOC_NOTES) && !outbox.hasConflict(OutboxStore.DOC_NOTES)) {
+                    long rev = msg.optLong("revision", -1L);
+                    if (rev >= 0L) outbox.setRevision(OutboxStore.DOC_NOTES, rev);
                     noteText = msg.optString("text", "");
                     prefs.edit().putString("note_text", noteText).apply();
                     notifyState("note");
                 }
+            } else if ("productivity".equals(type)) {
+                if (!outbox.hasPending(OutboxStore.DOC_PRODUCTIVITY) && !outbox.hasConflict(OutboxStore.DOC_PRODUCTIVITY)) {
+                    long rev = msg.optLong("revision", -1L);
+                    if (rev >= 0L) outbox.setRevision(OutboxStore.DOC_PRODUCTIVITY, rev);
+                    JSONObject p = msg.optJSONObject("productivity");
+                    if (p != null && p.optJSONArray("todos") != null) {
+                        todos = p.optJSONArray("todos");
+                        if (p.optJSONArray("reminders") != null) cachedReminders = p.optJSONArray("reminders");
+                        prefs.edit().putString("todos_json", todos.toString()).putString("reminders_json", cachedReminders.toString()).apply();
+                        notifyState("all");
+                    }
+                }
             } else if ("horoscope".equals(type)) {
                 JSONObject h = msg.optJSONObject("horoscope");
                 if (h != null) { applyHoroscope(h); notifyState("horoscope"); }
+            } else if ("photo".equals(type)) {
+                if (msg.has("album") && msg.optJSONArray("album") != null) {
+                    album = msg.optJSONArray("album");
+                }
+                boolean photoChanged = updatePhotoVersions(msg.optJSONObject("photo"));
+                notifyState(photoChanged ? "photo" : "all");
             } else if ("hb".equals(type)) {
+                try {
+                    JSONObject pong = new JSONObject();
+                    pong.put("type", "hb_ack");
+                    pong.put("ts", System.currentTimeMillis());
+                    sendTcpLine(pong);
+                } catch (Exception ignored) {}
                 notifyState("hb");
+                if (!authRevoked && outbox.getPendingCount() > 0) flushPendingOfflineChanges();
+            } else if ("pong".equals(type)) {
+                // Keepalive response recorded via lastSuccessMs.
+            } else if ("ack".equals(type)) {
+                int id = msg.optInt("id", -1);
+                AckWaiter aw = pendingAcks.get(id);
+                if (aw != null) {
+                    if (aw.expectedMutationId != null) {
+                        String respMid = msg.optString("mutationId", "");
+                        String respDoc = msg.optString("document", "");
+                        if (respMid.length() > 0 && !aw.expectedMutationId.equals(respMid)) return true;
+                        if (aw.expectedDocument != null && respDoc.length() > 0 && !aw.expectedDocument.equals(respDoc)) return true;
+                    }
+                    pendingAcks.remove(id);
+                    synchronized (aw) {
+                        aw.resp = msg;
+                        aw.done = true;
+                        aw.notifyAll();
+                    }
+                }
             } else if ("fetch_resp".equals(type)) {
                 int id = msg.optInt("id", -1);
                 FetchWaiter fw = pendingFetches.remove(id);
@@ -820,14 +1340,83 @@ public final class SyncEngine {
                         fw.notifyAll();
                     }
                 }
+            } else if ("fetch_begin".equals(type) || "fetch_chunk".equals(type) || "fetch_end".equals(type)) {
+                handleChunkFrame(type, msg);
             }
+            return true;
         } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void handleChunkFrame(String type, JSONObject msg) {
+        int id = msg.optInt("id", -1);
+        ChunkWaiter cw = pendingChunks.get(id);
+        if (cw == null) return;
+        synchronized (cw) {
+            if ("fetch_begin".equals(type)) {
+                try {
+                    String contentId = msg.optString("contentId", "");
+                    long totalSize = msg.optLong("totalSize", 0L);
+                    String sha256 = msg.optString("sha256", "");
+                    long offset = msg.optLong("offset", 0L);
+                    cw.contentId = contentId;
+                    cw.destFile = cache.getTargetFileForKey(cw.pathUrl);
+                    cw.tempFile = cache.getPartialFileForKey(cw.pathUrl, contentId);
+                    cw.session = new ChunkTransfer.Session(cw.tempFile, cw.destFile, contentId, totalSize, sha256, offset);
+                } catch (Exception e) {
+                    cw.error = e.getMessage() != null ? e.getMessage() : "Begin failed";
+                    cw.ok = false;
+                    cw.done = true;
+                    pendingChunks.remove(id);
+                    cw.notifyAll();
+                }
+            } else if ("fetch_chunk".equals(type)) {
+                if (cw.session == null) return;
+                try {
+                    long off = msg.optLong("offset", -1L);
+                    String b64 = msg.optString("b64", "");
+                    byte[] raw = ChunkTransfer.decodeBase64(b64);
+                    cw.session.appendChunk(off, raw, raw.length);
+                } catch (Exception e) {
+                    cw.error = e.getMessage() != null ? e.getMessage() : "Chunk error";
+                    cw.session.cancel(false);
+                    cw.ok = false;
+                    cw.done = true;
+                    pendingChunks.remove(id);
+                    cw.notifyAll();
+                }
+            } else if ("fetch_end".equals(type)) {
+                boolean endOk = msg.optBoolean("ok", false);
+                try {
+                    if (endOk && cw.session != null) {
+                        cw.ok = cw.session.finish();
+                        if (cw.ok) {
+                            bytesRx += cw.session.getTotalSize();
+                            cw.cache.evictIfNeeded();
+                        } else {
+                            cw.error = "Hash or size verification failed";
+                        }
+                    } else {
+                        if (cw.session != null) cw.session.cancel(msg.optBoolean("cancelled", false));
+                        cw.ok = false;
+                        cw.error = msg.optString("error", "Transfer cancelled");
+                    }
+                } catch (Exception e) {
+                    if (cw.session != null) cw.session.cancel(false);
+                    cw.ok = false;
+                    cw.error = "Finalize error";
+                }
+                cw.done = true;
+                pendingChunks.remove(id);
+                cw.notifyAll();
+            }
         }
     }
 
     private JSONObject fetchViaTcp(String path) {
-        if (activeOut == null) return null;
-        int id = msgSeq++;
+        if (activeOut == null || authRevoked) return null;
+        int id = msgSeq.getAndIncrement();
         FetchWaiter fw = new FetchWaiter();
         pendingFetches.put(id, fw);
         try {
@@ -836,16 +1425,21 @@ public final class SyncEngine {
             req.put("id", id);
             req.put("path", path);
             if (!sendTcpLine(req)) {
-                pendingFetches.remove(id);
                 return null;
             }
+            long deadline = System.currentTimeMillis() + 6500L;
             synchronized (fw) {
-                if (!fw.done) fw.wait(6500);
+                while (!fw.done) {
+                    long rem = deadline - System.currentTimeMillis();
+                    if (rem <= 0L) break;
+                    fw.wait(rem);
+                }
                 return fw.resp;
             }
         } catch (Exception e) {
-            pendingFetches.remove(id);
             return null;
+        } finally {
+            pendingFetches.remove(id);
         }
     }
 
@@ -869,21 +1463,65 @@ public final class SyncEngine {
         if (w != null) applyWeather(w);
         JSONObject horo = j.optJSONObject("horoscope");
         if (horo != null) applyHoroscope(horo);
+        JSONObject revs = j.optJSONObject("revisions");
+        if (revs != null) {
+            if (!outbox.hasPending(OutboxStore.DOC_NOTES) && !outbox.hasConflict(OutboxStore.DOC_NOTES)) {
+                outbox.setRevision(OutboxStore.DOC_NOTES, revs.optLong("notes", outbox.getRevision(OutboxStore.DOC_NOTES)));
+            }
+            if (!outbox.hasPending(OutboxStore.DOC_PRODUCTIVITY) && !outbox.hasConflict(OutboxStore.DOC_PRODUCTIVITY)) {
+                outbox.setRevision(OutboxStore.DOC_PRODUCTIVITY, revs.optLong("productivity", outbox.getRevision(OutboxStore.DOC_PRODUCTIVITY)));
+            }
+            if (!outbox.hasPending(OutboxStore.DOC_FOCUS) && !outbox.hasConflict(OutboxStore.DOC_FOCUS)) {
+                outbox.setRevision(OutboxStore.DOC_FOCUS, revs.optLong("focus", outbox.getRevision(OutboxStore.DOC_FOCUS)));
+            }
+        }
         JSONObject f = j.optJSONObject("focus");
-        if (f != null && !prefs.getBoolean("focus_pending", false)) applyFocus(f);
-        if (j.has("note") && !prefs.getBoolean("note_pending", false)) {
-            noteText = j.optString("note", "");
+        if (f != null && !outbox.hasPending(OutboxStore.DOC_FOCUS) && !outbox.hasConflict(OutboxStore.DOC_FOCUS)) applyFocus(f, false);
+        if (j.has("note") && !outbox.hasPending(OutboxStore.DOC_NOTES) && !outbox.hasConflict(OutboxStore.DOC_NOTES)) {
+            noteText = safeOptStr(j, "note", "");
             prefs.edit().putString("note_text", noteText).apply();
         }
         JSONObject prod = j.optJSONObject("productivity");
-        if (prod != null && prod.has("todos") && !prefs.getBoolean("todos_pending", false)) {
-            todos = prod.optJSONArray("todos");
-            if (todos != null) prefs.edit().putString("todos_json", todos.toString()).apply();
+        if (prod != null && !outbox.hasPending(OutboxStore.DOC_PRODUCTIVITY) && !outbox.hasConflict(OutboxStore.DOC_PRODUCTIVITY)) {
+            JSONArray nextT = prod.optJSONArray("todos");
+            if (nextT != null) {
+                todos = nextT;
+                if (prod.optJSONArray("reminders") != null) cachedReminders = prod.optJSONArray("reminders");
+                prefs.edit().putString("todos_json", todos.toString()).putString("reminders_json", cachedReminders.toString()).apply();
+            }
         }
         if (j.has("album") && j.optJSONArray("album") != null) {
             album = j.optJSONArray("album");
         }
-        notifyState("all");
+        boolean photoChanged = updatePhotoVersions(j.optJSONObject("photo"));
+        notifyState(photoChanged ? "photo" : "all");
+    }
+
+    private boolean updatePhotoVersions(JSONObject ph) {
+        if (ph == null) return false;
+        String nextBg = ph.isNull("background") ? "" : ph.optString("background", "");
+        String nextFg = ph.isNull("foreground") ? "" : ph.optString("foreground", "");
+        String prevBg = prefs.getString("photo_bg_ver", "");
+        String prevFg = prefs.getString("photo_fg_ver", "");
+        boolean changed = false;
+        if (!nextBg.equals(prevBg)) {
+            cache.invalidateAssetKey("/photo/background");
+            cache.invalidateAssetKey("/wallpaper/background");
+            cache.invalidateAssetKey("/photo/foreground");
+            cache.invalidateAssetKey("/wallpaper/foreground");
+            changed = true;
+        } else if (!nextFg.equals(prevFg)) {
+            cache.invalidateAssetKey("/photo/foreground");
+            cache.invalidateAssetKey("/wallpaper/foreground");
+            changed = true;
+        }
+        if (changed) {
+            prefs.edit()
+                .putString("photo_bg_ver", nextBg)
+                .putString("photo_fg_ver", nextFg)
+                .apply();
+        }
+        return changed;
     }
 
     private void applyStats(JSONObject st) {
@@ -925,12 +1563,14 @@ public final class SyncEngine {
             weatherHumidity = w.optInt("humidity", 0);
             weatherWind = w.optInt("wind", 0);
             weatherSunset = w.optString("sunset", "--:--");
+            weatherUpdatedMs = w.optLong("updatedAt", System.currentTimeMillis());
             prefs.edit()
                 .putBoolean("weather_ok", true)
                 .putInt("weather_temp", weatherTemp)
                 .putString("weather_cond", weatherCond)
                 .putString("weather_city", weatherCity)
                 .putString("weather_sunset", weatherSunset)
+                .putLong("weather_updated_ms", weatherUpdatedMs)
                 .apply();
         }
     }
@@ -958,9 +1598,9 @@ public final class SyncEngine {
         repeatMode = m.optString("repeat", "None");
     }
 
-    private void applyFocus(JSONObject f) {
+    private void applyFocus(JSONObject f, boolean force) {
         long upd = f.optLong("updated", 0L);
-        if (upd >= focusUpdatedMs) {
+        if (force || upd >= focusUpdatedMs) {
             focusDuration = f.optLong("duration", 1500);
             focusLeft = f.optLong("left", 1500);
             focusEndMs = f.optLong("end", 0L);
@@ -990,90 +1630,314 @@ public final class SyncEngine {
     }
 
     public void sendControl(final JSONObject data) {
-        netExec.execute(new Runnable() {
+        sendControl(data, null);
+    }
+
+    public void sendControl(final JSONObject data, final ControlCallback cb) {
+        final int lGen = lifecycleGen.get();
+        submitNet(new Runnable() {
             @Override
             public void run() {
+                boolean ok = false;
+                String msg = "Control sent";
                 try {
-                    JSONObject pkt = new JSONObject();
-                    pkt.put("type", "control");
-                    pkt.put("id", msgSeq++);
-                    pkt.put("data", data);
-                    if (sendTcpLine(pkt)) return;
+                    if (authRevoked || !isPaired()) {
+                        ok = false;
+                        msg = authRevoked ? "Re-pair tablet with PC first" : "PC offline";
+                    } else if (activeOut != null) {
+                        int id = msgSeq.getAndIncrement();
+                        AckWaiter aw = new AckWaiter(null, null);
+                        pendingAcks.put(id, aw);
+                        JSONObject pkt = new JSONObject();
+                        pkt.put("type", "control");
+                        pkt.put("id", id);
+                        pkt.put("data", data);
+                        try {
+                            if (sendTcpLine(pkt)) {
+                                long deadline = System.currentTimeMillis() + 4000L;
+                                synchronized (aw) {
+                                    while (!aw.done) {
+                                        long rem = deadline - System.currentTimeMillis();
+                                        if (rem <= 0) break;
+                                        aw.wait(rem);
+                                    }
+                                }
+                                if (aw.resp != null) {
+                                    JSONObject res = aw.resp.optJSONObject("res");
+                                    ok = res != null ? res.optBoolean("ok", true) : aw.resp.optBoolean("ok", true);
+                                    msg = ok ? "OK" : (res != null ? res.optString("error", "Command failed") : "Command failed");
+                                } else {
+                                    ok = false;
+                                    msg = "Timed out waiting for PC";
+                                }
+                                final boolean fOk = ok;
+                                final String fMsg = msg;
+                                if (cb != null) postMain(lGen, new Runnable() { @Override public void run() { cb.onResult(fOk, fMsg); } });
+                                else if (!fOk) toast(fMsg);
+                                return;
+                            }
+                        } finally {
+                            pendingAcks.remove(id);
+                        }
+                    }
                     String host = getEffectiveHost();
-                    if (host.length() > 0 && isPaired()) {
-                        httpRequest("http://" + host + ":" + httpPort + "/api/control", "POST", data.toString(), pairingKey);
+                    if (!authRevoked && host.length() > 0 && isPaired() && !"usb".equals(connModePref)) {
+                        String raw = httpRequest("http://" + host + ":" + httpPort + "/api/control", "POST", data.toString(), pairingKey, deviceId);
+                        JSONObject jr = new JSONObject(raw);
+                        ok = jr.optBoolean("ok", true);
+                        msg = ok ? "OK" : jr.optString("error", "Command failed");
+                    } else if (!authRevoked) {
+                        ok = false;
+                        msg = "PC offline";
                     }
                 } catch (Exception e) {
-                    toast("Control failed: desktop unreachable");
+                    String em = e.getMessage() != null ? e.getMessage() : "";
+                    if (em.startsWith("HTTP 401") && isPaired()) {
+                        markAuthRevoked("Device key revoked or rotated on PC.");
+                        ok = false;
+                        msg = "Re-pair required";
+                    } else {
+                        ok = false;
+                        msg = "PC unreachable or timed out";
+                    }
+                }
+                final boolean fOk = ok;
+                final String fMsg = msg;
+                if (cb != null) {
+                    postMain(lGen, new Runnable() { @Override public void run() { cb.onResult(fOk, fMsg); } });
+                } else if (!fOk) {
+                    toast(fMsg);
                 }
             }
         });
     }
 
+    public String getDocumentSyncStatus(String document) {
+        if (outbox.hasConflict(document)) return "Conflict";
+        if (outbox.hasPending(document)) return isConnected() ? "Syncing" : "Saved locally";
+        return isConnected() ? "Synced" : "Offline";
+    }
+
     private void flushPendingOfflineChanges() {
-        final boolean needFocus = prefs.getBoolean("focus_pending", false);
-        final boolean needNote = prefs.getBoolean("note_pending", false);
-        final boolean needTodos = prefs.getBoolean("todos_pending", false);
-        if (!needFocus && !needNote && !needTodos) return;
-        netExec.execute(new Runnable() {
+        if (authRevoked || outbox.getPendingCount() == 0) return;
+        flushRequested.set(true);
+        if (!flushingOutbox.compareAndSet(false, true)) return;
+        final int lGen = lifecycleGen.get();
+        boolean submitted = submitNet(new Runnable() {
             @Override
             public void run() {
-                String host = getEffectiveHost();
-                if (needFocus) {
-                    try {
-                        JSONObject d = new JSONObject();
-                        d.put("duration", focusDuration);
-                        d.put("left", focusLeft);
-                        d.put("end", focusEndMs);
-                        d.put("updated", focusUpdatedMs);
-                        JSONObject pkt = new JSONObject();
-                        pkt.put("type", "focus");
-                        pkt.put("data", d);
-                        if (sendTcpLine(pkt)) {
-                            prefs.edit().putBoolean("focus_pending", false).apply();
-                        } else if (!"usb".equals(connModePref) && host.length() > 0 && isPaired()) {
-                            httpRequest("http://" + host + ":" + httpPort + "/api/focus", "POST", d.toString(), pairingKey);
-                            prefs.edit().putBoolean("focus_pending", false).apply();
+                try {
+                    while (running && !authRevoked && lGen == lifecycleGen.get()) {
+                        flushRequested.set(false);
+                        OutboxStore.MutationRecord rec = outbox.peekNextReady(System.currentTimeMillis());
+                        if (rec == null) {
+                            if (flushRequested.get()) continue;
+                            break;
                         }
-                    } catch (Exception ignored) {
+                        if (!isConnected() && getEffectiveHost().length() == 0) break;
+                        outbox.markInFlight(rec.mutationId);
+                        boolean progressed = sendOutboxRecord(rec);
+                        if (!progressed && !flushRequested.get()) break;
                     }
+                } finally {
+                    flushingOutbox.set(false);
                 }
-                if (needNote) {
-                    try {
-                        JSONObject pkt = new JSONObject();
-                        pkt.put("type", "notes");
-                        pkt.put("text", noteText);
-                        if (sendTcpLine(pkt)) {
-                            prefs.edit().putBoolean("note_pending", false).apply();
-                        } else if (!"usb".equals(connModePref) && host.length() > 0 && isPaired()) {
-                            JSONObject d = new JSONObject();
-                            d.put("text", noteText);
-                            httpRequest("http://" + host + ":" + httpPort + "/api/notes", "POST", d.toString(), pairingKey);
-                            prefs.edit().putBoolean("note_pending", false).apply();
-                        }
-                    } catch (Exception ignored) {
-                    }
-                }
-                if (needTodos) {
-                    try {
-                        JSONObject d = new JSONObject();
-                        d.put("todos", todos);
-                        d.put("reminders", new JSONArray());
-                        JSONObject pkt = new JSONObject();
-                        pkt.put("type", "productivity");
-                        pkt.put("id", msgSeq++);
-                        pkt.put("data", d);
-                        if (sendTcpLine(pkt)) {
-                            prefs.edit().putBoolean("todos_pending", false).apply();
-                        } else if (!"usb".equals(connModePref) && host.length() > 0 && isPaired()) {
-                            httpRequest("http://" + host + ":" + httpPort + "/api/productivity", "POST", d.toString(), pairingKey);
-                            prefs.edit().putBoolean("todos_pending", false).apply();
-                        }
-                    } catch (Exception ignored) {
-                    }
+                notifyState("outbox");
+                if (running && !authRevoked && lGen == lifecycleGen.get()
+                    && flushRequested.get() && outbox.peekNextReady(System.currentTimeMillis()) != null) {
+                    flushPendingOfflineChanges();
                 }
             }
         });
+        if (!submitted) flushingOutbox.set(false);
+    }
+
+    private boolean sendOutboxRecord(OutboxStore.MutationRecord rec) {
+        if (authRevoked) return false;
+        try {
+            JSONObject payloadObj = new JSONObject(rec.payload);
+            if (activeOut != null) {
+                int id = msgSeq.getAndIncrement();
+                AckWaiter aw = new AckWaiter(rec.mutationId, rec.document);
+                pendingAcks.put(id, aw);
+                JSONObject pkt = new JSONObject();
+                pkt.put("id", id);
+                pkt.put("mutationId", rec.mutationId);
+                pkt.put("baseRevision", rec.baseRevision);
+                if (OutboxStore.DOC_NOTES.equals(rec.document)) {
+                    pkt.put("type", "notes");
+                    pkt.put("text", payloadObj.optString("text", ""));
+                } else if (OutboxStore.DOC_FOCUS.equals(rec.document)) {
+                    pkt.put("type", "focus");
+                    pkt.put("data", payloadObj);
+                } else {
+                    pkt.put("type", "productivity");
+                    pkt.put("data", payloadObj);
+                }
+                try {
+                    if (sendTcpLine(pkt)) {
+                        long deadline = System.currentTimeMillis() + 4500L;
+                        synchronized (aw) {
+                            while (!aw.done) {
+                                long rem = deadline - System.currentTimeMillis();
+                                if (rem <= 0) break;
+                                aw.wait(rem);
+                            }
+                        }
+                        if (aw.resp != null) {
+                            return processMutationAck(rec, aw.resp);
+                        }
+                        if (activeOut == null) {
+                            // closeSocket already invoked outbox.onTransportDropped; don't overwrite attempts
+                            return false;
+                        }
+                        outbox.onFailure(rec.mutationId, "Ack timeout", System.currentTimeMillis(), System.nanoTime());
+                        return false;
+                    }
+                } finally {
+                    pendingAcks.remove(id);
+                }
+            }
+            String host = getEffectiveHost();
+            if (!authRevoked && !"usb".equals(connModePref) && host.length() > 0 && isPaired()) {
+                payloadObj.put("mutationId", rec.mutationId);
+                payloadObj.put("baseRevision", rec.baseRevision);
+                String ep = OutboxStore.DOC_NOTES.equals(rec.document) ? "/api/notes"
+                    : (OutboxStore.DOC_FOCUS.equals(rec.document) ? "/api/focus" : "/api/productivity");
+                try {
+                    String raw = httpRequest("http://" + host + ":" + httpPort + ep, "POST", payloadObj.toString(), pairingKey, deviceId);
+                    JSONObject jr = new JSONObject(raw);
+                    return processMutationAck(rec, jr);
+                } catch (Exception httpEx) {
+                    String em = httpEx.getMessage() != null ? httpEx.getMessage() : "";
+                    if (em.startsWith("HTTP 409:")) {
+                        String body = em.substring(9).trim();
+                        JSONObject cj = new JSONObject(body);
+                        return processMutationAck(rec, cj);
+                    }
+                    if (em.startsWith("HTTP 401")) {
+                        markAuthRevoked("Device key revoked or rotated on PC. Local edits preserved.");
+                        return false;
+                    }
+                    outbox.onFailure(rec.mutationId, "HTTP failed", System.currentTimeMillis(), System.nanoTime());
+                    return false;
+                }
+            }
+            outbox.onFailure(rec.mutationId, "Offline", System.currentTimeMillis(), System.nanoTime());
+            return false;
+        } catch (Exception e) {
+            outbox.onFailure(rec.mutationId, "Send error", System.currentTimeMillis(), System.nanoTime());
+            return false;
+        }
+    }
+
+    private boolean processMutationAck(OutboxStore.MutationRecord rec, JSONObject resp) {
+        String respMid = resp.optString("mutationId", "");
+        String respDoc = resp.optString("document", "");
+        if (respMid.length() > 0 && !rec.mutationId.equals(respMid)) {
+            outbox.onFailure(rec.mutationId, "Mismatched ack mutationId", System.currentTimeMillis(), System.nanoTime());
+            return false;
+        }
+        if (respDoc.length() > 0 && !rec.document.equals(respDoc)) {
+            outbox.onFailure(rec.mutationId, "Mismatched ack document", System.currentTimeMillis(), System.nanoTime());
+            return false;
+        }
+        if (resp.optBoolean("conflict", false)) {
+            long srvRev = resp.optLong("revision", rec.baseRevision);
+            JSONObject srvDoc = resp.optJSONObject("serverDocument");
+            outbox.onConflict(rec.mutationId, rec.document, srvRev, srvDoc != null ? srvDoc.toString() : "{}");
+            notifyState("conflict");
+            return true; // continue with other documents if any
+        }
+        if (resp.optBoolean("ok", false)) {
+            long newRev = resp.has("revision") ? resp.optLong("revision", rec.baseRevision + 1L) : (rec.baseRevision + 1L);
+            outbox.onAck(rec.mutationId, rec.document, newRev);
+            return true;
+        }
+        outbox.onFailure(rec.mutationId, safeOptStr(resp, "error", "Rejected"), System.currentTimeMillis(), System.nanoTime());
+        return false;
+    }
+
+    public void resolveConflictKeepTablet(String document) {
+        OutboxStore.MutationRecord rec = outbox.resolveKeepTablet(document, System.currentTimeMillis());
+        if (rec != null) {
+            try {
+                JSONObject o = new JSONObject(rec.payload);
+                if (OutboxStore.DOC_NOTES.equals(document)) {
+                    noteText = o.optString("text", noteText);
+                    prefs.edit().putString("note_text", noteText).apply();
+                } else if (OutboxStore.DOC_PRODUCTIVITY.equals(document) && o.optJSONArray("todos") != null) {
+                    todos = o.optJSONArray("todos");
+                    prefs.edit().putString("todos_json", todos.toString()).apply();
+                } else if (OutboxStore.DOC_FOCUS.equals(document)) {
+                    focusDuration = o.optLong("duration", focusDuration);
+                    focusLeft = o.optLong("left", focusLeft);
+                    focusEndMs = o.optLong("end", focusEndMs);
+                    focusUpdatedMs = System.currentTimeMillis();
+                    prefs.edit()
+                        .putLong("focus_dur", focusDuration).putLong("focus_left", focusLeft)
+                        .putLong("focus_end", focusEndMs).putLong("focus_updated", focusUpdatedMs)
+                        .apply();
+                }
+            } catch (Exception ignored) {}
+            flushPendingOfflineChanges();
+        }
+        notifyState(OutboxStore.DOC_NOTES.equals(document) ? "note" : (OutboxStore.DOC_FOCUS.equals(document) ? "focus" : "all"));
+    }
+
+    public void resolveConflictKeepPc(String document) {
+        String srvJson = outbox.resolveKeepServer(document);
+        if (srvJson != null) {
+            try {
+                JSONObject o = new JSONObject(srvJson);
+                if (OutboxStore.DOC_NOTES.equals(document)) {
+                    noteText = o.optString("text", "");
+                    prefs.edit().putString("note_text", noteText).apply();
+                    notifyState("note");
+                } else if (OutboxStore.DOC_PRODUCTIVITY.equals(document) && o.optJSONArray("todos") != null) {
+                    todos = o.optJSONArray("todos");
+                    prefs.edit().putString("todos_json", todos.toString()).apply();
+                    notifyState("all");
+                } else if (OutboxStore.DOC_FOCUS.equals(document)) {
+                    applyFocus(o, true);
+                    notifyState("focus");
+                }
+            } catch (Exception ignored) {}
+        }
+    }
+
+    public void resolveConflictMerge(String document, String mergedTextOrJson) {
+        try {
+            String payloadJson;
+            if (OutboxStore.DOC_NOTES.equals(document)) {
+                noteText = mergedTextOrJson;
+                prefs.edit().putString("note_text", noteText).apply();
+                JSONObject d = new JSONObject();
+                d.put("text", noteText);
+                payloadJson = d.toString();
+            } else if (OutboxStore.DOC_PRODUCTIVITY.equals(document)) {
+                JSONObject o = new JSONObject(mergedTextOrJson);
+                if (o.optJSONArray("todos") != null) {
+                    todos = o.optJSONArray("todos");
+                    prefs.edit().putString("todos_json", todos.toString()).apply();
+                }
+                payloadJson = o.toString();
+            } else {
+                JSONObject o = new JSONObject(mergedTextOrJson);
+                focusDuration = o.optLong("duration", focusDuration);
+                focusLeft = o.optLong("left", focusLeft);
+                focusEndMs = o.optLong("end", focusEndMs);
+                focusUpdatedMs = System.currentTimeMillis();
+                prefs.edit()
+                    .putLong("focus_dur", focusDuration).putLong("focus_left", focusLeft)
+                    .putLong("focus_end", focusEndMs).putLong("focus_updated", focusUpdatedMs)
+                    .apply();
+                payloadJson = o.toString();
+            }
+            outbox.resolveWithMerged(document, payloadJson, System.currentTimeMillis());
+            flushPendingOfflineChanges();
+            notifyState(OutboxStore.DOC_NOTES.equals(document) ? "note" : (OutboxStore.DOC_FOCUS.equals(document) ? "focus" : "all"));
+        } catch (Exception ignored) {}
     }
 
     public void saveFocusRemote(long dur, long left, long endMs) {
@@ -1084,85 +1948,42 @@ public final class SyncEngine {
         prefs.edit()
             .putLong("focus_dur", dur).putLong("focus_left", left)
             .putLong("focus_end", endMs).putLong("focus_updated", focusUpdatedMs)
-            .putBoolean("focus_pending", true).apply();
-        netExec.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    JSONObject d = new JSONObject();
-                    d.put("duration", focusDuration);
-                    d.put("left", focusLeft);
-                    d.put("end", focusEndMs);
-                    d.put("updated", focusUpdatedMs);
-                    JSONObject pkt = new JSONObject();
-                    pkt.put("type", "focus");
-                    pkt.put("data", d);
-                    if (sendTcpLine(pkt)) {
-                        prefs.edit().putBoolean("focus_pending", false).apply();
-                        return;
-                    }
-                    if (!"usb".equals(connModePref) && getEffectiveHost().length() > 0 && isPaired()) {
-                        httpRequest("http://" + getEffectiveHost() + ":" + httpPort + "/api/focus", "POST", d.toString(), pairingKey);
-                        prefs.edit().putBoolean("focus_pending", false).apply();
-                    }
-                } catch (Exception ignored) {
-                }
-            }
-        });
+            .apply();
+        try {
+            JSONObject d = new JSONObject();
+            d.put("duration", focusDuration);
+            d.put("left", focusLeft);
+            d.put("end", focusEndMs);
+            d.put("updated", focusUpdatedMs);
+            outbox.enqueue(OutboxStore.DOC_FOCUS, d.toString(), System.currentTimeMillis());
+            flushPendingOfflineChanges();
+        } catch (Exception ignored) {
+        }
     }
 
     public void saveNoteRemote(final String text) {
         noteText = text;
-        prefs.edit().putString("note_text", text).putBoolean("note_pending", true).apply();
-        netExec.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    JSONObject pkt = new JSONObject();
-                    pkt.put("type", "notes");
-                    pkt.put("text", text);
-                    if (sendTcpLine(pkt)) {
-                        prefs.edit().putBoolean("note_pending", false).apply();
-                        return;
-                    }
-                    if (!"usb".equals(connModePref) && getEffectiveHost().length() > 0 && isPaired()) {
-                        JSONObject d = new JSONObject();
-                        d.put("text", text);
-                        httpRequest("http://" + getEffectiveHost() + ":" + httpPort + "/api/notes", "POST", d.toString(), pairingKey);
-                        prefs.edit().putBoolean("note_pending", false).apply();
-                    }
-                } catch (Exception ignored) {
-                }
-            }
-        });
+        prefs.edit().putString("note_text", text).apply();
+        try {
+            JSONObject d = new JSONObject();
+            d.put("text", text);
+            outbox.enqueue(OutboxStore.DOC_NOTES, d.toString(), System.currentTimeMillis());
+            flushPendingOfflineChanges();
+        } catch (Exception ignored) {
+        }
     }
 
     public void saveProductivityRemote(final JSONArray nextTodos) {
-        todos = nextTodos;
-        prefs.edit().putString("todos_json", nextTodos.toString()).putBoolean("todos_pending", true).apply();
-        netExec.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    JSONObject d = new JSONObject();
-                    d.put("todos", nextTodos);
-                    d.put("reminders", new JSONArray());
-                    JSONObject pkt = new JSONObject();
-                    pkt.put("type", "productivity");
-                    pkt.put("id", msgSeq++);
-                    pkt.put("data", d);
-                    if (sendTcpLine(pkt)) {
-                        prefs.edit().putBoolean("todos_pending", false).apply();
-                        return;
-                    }
-                    if (!"usb".equals(connModePref) && getEffectiveHost().length() > 0 && isPaired()) {
-                        httpRequest("http://" + getEffectiveHost() + ":" + httpPort + "/api/productivity", "POST", d.toString(), pairingKey);
-                        prefs.edit().putBoolean("todos_pending", false).apply();
-                    }
-                } catch (Exception ignored) {
-                }
-            }
-        });
+        todos = nextTodos != null ? nextTodos : new JSONArray();
+        prefs.edit().putString("todos_json", todos.toString()).apply();
+        try {
+            JSONObject d = new JSONObject();
+            d.put("todos", todos);
+            d.put("reminders", cachedReminders != null ? cachedReminders : new JSONArray());
+            outbox.enqueue(OutboxStore.DOC_PRODUCTIVITY, d.toString(), System.currentTimeMillis());
+            flushPendingOfflineChanges();
+        } catch (Exception ignored) {
+        }
     }
 
     private JSONObject fetchJsonSmart(String path) throws Exception {
@@ -1174,7 +1995,7 @@ public final class SyncEngine {
         String host = getEffectiveHost();
         if (host.length() > 0 && isPaired()) {
             try {
-                String raw = httpRequest("http://" + host + ":" + httpPort + path, "GET", null, pairingKey);
+                String raw = httpRequest("http://" + host + ":" + httpPort + path, "GET", null, pairingKey, deviceId);
                 bytesRx += raw.length();
                 return new JSONObject(raw);
             } catch (Exception httpErr) {
@@ -1194,38 +2015,49 @@ public final class SyncEngine {
 
     public void loadLyricsForTrack(final String title, final String artist, final boolean forceRefresh, final DataCallback<JSONObject> cb) {
         final String trackKey = title + "|" + artist;
+        final int lGen = lifecycleGen.get();
         if (!forceRefresh) {
             final String cached = cache.readCachedLyrics(trackKey);
             if (cached != null) {
                 try {
                     final JSONObject j = new JSONObject(cached);
-                    main.post(new Runnable() { @Override public void run() { cb.onResult(j); } });
+                    j.put("fromCache", true);
+                    postMain(lGen, new Runnable() { @Override public void run() { cb.onResult(j); } });
                     return;
                 } catch (Exception ignored) {}
             }
         }
-        netExec.execute(new Runnable() {
+        submitNet(new Runnable() {
             @Override
             public void run() {
                 JSONObject res = new JSONObject();
                 try {
                     JSONObject fetched = fetchJsonSmart("/api/lyrics");
                     if (fetched != null) {
-                        res = fetched;
-                        if (res.optBoolean("available", false)) {
-                            cache.writeCachedLyrics(trackKey, res.toString());
+                        String respKey = safeOptStr(fetched, "key", "");
+                        if (respKey.length() == 0 || trackKey.equalsIgnoreCase(respKey)) {
+                            res = fetched;
+                            if (res.optBoolean("available", false)) {
+                                cache.writeCachedLyrics(trackKey, res.toString());
+                            }
+                        } else {
+                            res.put("providerError", "track_changed");
                         }
+                    } else {
+                        res.put("providerError", !isConnected() ? "offline" : "unavailable");
                     }
-                } catch (Exception ignored) {
+                } catch (Exception e) {
+                    try { res.put("providerError", "error"); } catch (Exception ignored) {}
                 }
                 final JSONObject out = res;
-                main.post(new Runnable() { @Override public void run() { cb.onResult(out); } });
+                postMain(lGen, new Runnable() { @Override public void run() { cb.onResult(out); } });
             }
         });
     }
 
     public void fetchWallpapersList(final DataCallback<JSONArray> cb) {
-        netExec.execute(new Runnable() {
+        final int lGen = lifecycleGen.get();
+        submitNet(new Runnable() {
             @Override
             public void run() {
                 if (getEffectiveHost().length() > 0 && isPaired()) {
@@ -1247,33 +2079,31 @@ public final class SyncEngine {
                     wallpapers = mergeBundledCatalog(wallpapers);
                 }
                 final JSONArray out = wallpapers;
-                main.post(new Runnable() { @Override public void run() { cb.onResult(out); } });
+                postMain(lGen, new Runnable() { @Override public void run() { cb.onResult(out); } });
             }
         });
     }
 
     public void syncAllPhotosToTablet(final DataCallback<String> cb) {
-        netExec.execute(new Runnable() {
+        syncAllPhotosToTablet(new CancelSignal(), new SyncProgressCallback() {
+            @Override public void onProgress(int done, int total, String currentItem) {}
+            @Override public void onFinished(boolean cancelled, String summary) { cb.onResult(summary); }
+        });
+    }
+
+    public void syncAllPhotosToTablet(final CancelSignal cancel, final SyncProgressCallback cb) {
+        final int lGen = lifecycleGen.get();
+        submitNet(new Runnable() {
             @Override
             public void run() {
-                int saved = 0;
-                try {
-                    fetchJsonSmartAndSync("/photo/background");
-                    byte[] bg = downloadBinaryCached("/photo/background");
-                    if (bg != null) { cache.writeSavedPhotoBytes("/photo/background", bg); saved++; }
-                } catch (Exception ignored) {}
-                try {
-                    byte[] fg = downloadBinaryCached("/photo/foreground");
-                    if (fg != null) { cache.writeSavedPhotoBytes("/photo/foreground", fg); saved++; }
-                } catch (Exception ignored) {}
+                List<String> targets = new ArrayList<String>();
+                targets.add("/photo/background");
+                targets.add("/photo/foreground");
                 JSONArray alb = album;
                 if (alb != null) {
                     for (int i = 0; i < alb.length(); i++) {
                         String u = alb.optString(i, "");
-                        if (u.length() > 0) {
-                            byte[] b = downloadBinaryCached(u);
-                            if (b != null) { cache.writeSavedPhotoBytes(u, b); saved++; }
-                        }
+                        if (u.length() > 0) targets.add(u);
                     }
                 }
                 JSONArray wps = wallpapers;
@@ -1282,23 +2112,36 @@ public final class SyncEngine {
                         JSONObject o = wps.optJSONObject(i);
                         if (o != null) {
                             String u = o.optString("url", "");
-                            if (u.length() > 0 && cache.readBundledAssetBytes(u) == null && cache.readSavedPhotoBytes(u) == null) {
-                                byte[] b = downloadBinaryCached(u);
-                                if (b != null) { cache.writeSavedPhotoBytes(u, b); saved++; }
+                            if (u.length() > 0 && cache.readBundledAssetBytes(u) == null && !cache.hasCachedAsset(u)) {
+                                targets.add(u);
                             }
                         }
                     }
                 }
+                int saved = 0;
+                final int total = targets.size();
+                for (int i = 0; i < total; i++) {
+                    if ((cancel != null && cancel.isCancelled()) || lGen != lifecycleGen.get()) {
+                        final String cMsg = "Sync cancelled (" + saved + " saved, prior photos preserved)";
+                        postMain(lGen, new Runnable() { @Override public void run() { cb.onFinished(true, cMsg); } });
+                        return;
+                    }
+                    final String u = targets.get(i);
+                    final int stepDone = i;
+                    postMain(lGen, new Runnable() { @Override public void run() { cb.onProgress(stepDone, total, u); } });
+                    if (!cache.hasCachedAsset(u)) {
+                        if (ensureBinaryCachedOnDisk(u, cancel)) saved++;
+                    }
+                }
                 final String msg = "All photos ready on tablet (" + saved + " newly synced, " + cache.getSavedPhotoCount() + " personal saved)";
-                main.post(new Runnable() { @Override public void run() { cb.onResult(msg); } });
+                postMain(lGen, new Runnable() { @Override public void run() { cb.onFinished(false, msg); } });
             }
         });
     }
 
-    private void fetchJsonSmartAndSync(String ignored) {}
-
     public void migrateFromCompanion(final DataCallback<Boolean> cb) {
-        netExec.execute(new Runnable() {
+        final int lGen = lifecycleGen.get();
+        submitNet(new Runnable() {
             @Override
             public void run() {
                 boolean ok = false;
@@ -1319,20 +2162,38 @@ public final class SyncEngine {
                             if (mus != null) {
                                 ed.putFloat("lyric_offset", (float) mus.optDouble("lyricOffset", 2.75));
                             }
+                            JSONObject hor = st.optJSONObject("horoscope");
+                            if (hor != null && hor.optString("sign", "").length() > 0) {
+                                horoscopeSign = OfflineHoroscope.normalizeSign(hor.optString("sign"));
+                                ed.putString("horoscope_sign", horoscopeSign);
+                            }
                         }
-                        if (j.has("note")) {
+                        if (j.has("note") && !outbox.hasPending(OutboxStore.DOC_NOTES) && !outbox.hasConflict(OutboxStore.DOC_NOTES)) {
                             noteText = j.optString("note", "");
                             ed.putString("note_text", noteText);
                         }
                         JSONObject f = j.optJSONObject("focus");
-                        if (f != null) applyFocus(f);
+                        if (f != null && !outbox.hasPending(OutboxStore.DOC_FOCUS) && !outbox.hasConflict(OutboxStore.DOC_FOCUS)) applyFocus(f, false);
+                        JSONObject revs = j.optJSONObject("revisions");
+                        if (revs != null) {
+                            if (!outbox.hasPending(OutboxStore.DOC_NOTES) && !outbox.hasConflict(OutboxStore.DOC_NOTES)) {
+                                outbox.setRevision(OutboxStore.DOC_NOTES, revs.optLong("notes", outbox.getRevision(OutboxStore.DOC_NOTES)));
+                            }
+                            if (!outbox.hasPending(OutboxStore.DOC_PRODUCTIVITY) && !outbox.hasConflict(OutboxStore.DOC_PRODUCTIVITY)) {
+                                outbox.setRevision(OutboxStore.DOC_PRODUCTIVITY, revs.optLong("productivity", outbox.getRevision(OutboxStore.DOC_PRODUCTIVITY)));
+                            }
+                            if (!outbox.hasPending(OutboxStore.DOC_FOCUS) && !outbox.hasConflict(OutboxStore.DOC_FOCUS)) {
+                                outbox.setRevision(OutboxStore.DOC_FOCUS, revs.optLong("focus", outbox.getRevision(OutboxStore.DOC_FOCUS)));
+                            }
+                        }
                         JSONObject prod = j.optJSONObject("productivity");
-                        if (prod != null && prod.optJSONArray("todos") != null) {
+                        if (prod != null && prod.optJSONArray("todos") != null && !outbox.hasPending(OutboxStore.DOC_PRODUCTIVITY) && !outbox.hasConflict(OutboxStore.DOC_PRODUCTIVITY)) {
                             todos = prod.optJSONArray("todos");
-                            ed.putString("todos_json", todos.toString());
+                            if (prod.optJSONArray("reminders") != null) cachedReminders = prod.optJSONArray("reminders");
+                            ed.putString("todos_json", todos.toString()).putString("reminders_json", cachedReminders.toString());
                         }
                         if (j.optJSONArray("wallpapers") != null) {
-                            wallpapers = j.optJSONArray("wallpapers");
+                            wallpapers = mergeBundledCatalog(j.optJSONArray("wallpapers"));
                             ed.putString("wallpapers_json", wallpapers.toString());
                         }
                         ed.putBoolean("migrated_v2", true).apply();
@@ -1342,63 +2203,128 @@ public final class SyncEngine {
                 } catch (Exception ignored) {
                 }
                 final boolean res = ok;
-                main.post(new Runnable() { @Override public void run() { cb.onResult(res); } });
+                postMain(lGen, new Runnable() { @Override public void run() { cb.onResult(res); } });
             }
         });
     }
 
-    public byte[] downloadBinaryCached(String pathUrl) {
-        byte[] perm = cache.readSavedPhotoBytes(pathUrl);
-        if (perm != null) return perm;
-        byte[] bundled = cache.readBundledAssetBytes(pathUrl);
-        if (bundled != null) return bundled;
-        byte[] cached = cache.readDiskBytes(pathUrl);
-        if (cached != null) return cached;
+    /** Streams binary over HTTP or chunked USB TCP directly to disk without large heap buffers. */
+    public boolean ensureBinaryCachedOnDisk(String pathUrl, CancelSignal cancel) {
+        if (cache.hasCachedAsset(pathUrl)) return true;
+        if (cancel != null && cancel.isCancelled()) return false;
         if (!"usb".equals(connModePref)) {
             String host = getEffectiveHost();
             if (host.length() > 0) {
+                HttpURLConnection c = null;
+                File tmp = cache.getHttpTempFileForKey(pathUrl);
+                File dest = cache.getTargetFileForKey(pathUrl);
                 try {
+                    if (tmp.getParentFile() != null && !tmp.getParentFile().exists()) tmp.getParentFile().mkdirs();
                     URL u = new URL("http://" + host + ":" + httpPort + pathUrl);
-                    HttpURLConnection c = (HttpURLConnection) u.openConnection();
+                    c = (HttpURLConnection) u.openConnection();
                     c.setConnectTimeout(4500);
                     c.setReadTimeout(8000);
-                    if (isPaired()) c.setRequestProperty("X-PhoneBox-Key", pairingKey);
-                    if (c.getResponseCode() == 200) {
-                        InputStream is = c.getInputStream();
-                        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                        byte[] buf = new byte[8192];
-                        int n;
-                        while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
-                        is.close();
-                        byte[] out = bos.toByteArray();
-                        bytesRx += out.length;
-                        if (pathUrl.startsWith("/photo/") || pathUrl.startsWith("/album/") || pathUrl.startsWith("/wallpapers/")) {
-                            cache.writeSavedPhotoBytes(pathUrl, out);
-                        } else {
-                            cache.writeDiskBytes(pathUrl, out);
-                        }
-                        return out;
+                    if (isPaired() && !authRevoked) {
+                        c.setRequestProperty("X-PhoneBox-Key", pairingKey);
+                        if (deviceId != null && deviceId.length() > 0) c.setRequestProperty("X-PhoneBox-Device", deviceId);
+                        String pathWithQuery = (u.getPath() != null && u.getPath().length() > 0 ? u.getPath() : "/")
+                            + (u.getQuery() != null && u.getQuery().length() > 0 ? "?" + u.getQuery() : "");
+                        String ts = String.valueOf(System.currentTimeMillis());
+                        String nonce = SessionAuth.newNonce();
+                        c.setRequestProperty("X-PhoneBox-Ts", ts);
+                        c.setRequestProperty("X-PhoneBox-Nonce", nonce);
+                        c.setRequestProperty("X-PhoneBox-Sig", SessionAuth.buildHttpSignature(pairingKey, "GET", pathWithQuery, ts, nonce, ""));
                     }
-                    c.disconnect();
+                    int code = c.getResponseCode();
+                    if (code == 401 && isPaired()) {
+                        markAuthRevoked("Device access revoked or key rotated on PC.");
+                        return false;
+                    }
+                    if (code == 200) {
+                        int contentLength = c.getContentLength();
+                        if (contentLength > 16 * 1024 * 1024) return false;
+                        InputStream is = c.getInputStream();
+                        FileOutputStream fos = new FileOutputStream(tmp);
+                        long total = 0L;
+                        try {
+                            byte[] buf = new byte[8192];
+                            int n;
+                            while ((n = is.read(buf)) != -1) {
+                                if (cancel != null && cancel.isCancelled()) {
+                                    tmp.delete();
+                                    return false;
+                                }
+                                total += n;
+                                if (total > 16L * 1024L * 1024L) {
+                                    tmp.delete();
+                                    return false;
+                                }
+                                fos.write(buf, 0, n);
+                            }
+                            fos.flush();
+                            fos.getFD().sync();
+                        } finally {
+                            is.close();
+                            fos.close();
+                        }
+                        boolean moved = total > 0 && tmp.isFile() && (tmp.renameTo(dest) || (dest.exists() && dest.delete() && tmp.renameTo(dest)));
+                        if (moved && dest.isFile() && dest.length() > 0) {
+                            bytesRx += total;
+                            cache.evictIfNeeded();
+                            return true;
+                        }
+                    }
                 } catch (Exception ignored) {
+                    if (tmp.exists()) tmp.delete();
+                } finally {
+                    if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
                 }
             }
         }
-        // Fallback or USB mode: fetch binary payload over the active NDJSON TCP socket
-        JSONObject resp = fetchViaTcp(pathUrl);
-        if (resp != null && resp.optBoolean("ok", false)) {
-            String b64 = resp.optString("b64", "");
-            if (b64.length() > 0) {
-                byte[] out = Base64.decode(b64, Base64.DEFAULT);
-                if (pathUrl.startsWith("/photo/") || pathUrl.startsWith("/album/") || pathUrl.startsWith("/wallpapers/")) {
-                    cache.writeSavedPhotoBytes(pathUrl, out);
-                } else {
-                    cache.writeDiskBytes(pathUrl, out);
-                }
-                return out;
+        return fetchChunkedViaTcp(pathUrl, cancel);
+    }
+
+    private boolean fetchChunkedViaTcp(String pathUrl, CancelSignal cancel) {
+        if (activeOut == null) return false;
+        int id = msgSeq.getAndIncrement();
+        ChunkWaiter cw = new ChunkWaiter(pathUrl, cache);
+        pendingChunks.put(id, cw);
+        try {
+            File partDefault = cache.getPartialFileForKey(pathUrl, "");
+            long resumeOff = partDefault.isFile() ? partDefault.length() : 0L;
+            JSONObject req = new JSONObject();
+            req.put("type", "fetch");
+            req.put("id", id);
+            req.put("path", pathUrl);
+            req.put("chunked", true);
+            req.put("chunkSize", 49152);
+            if (resumeOff > 0) req.put("offset", resumeOff);
+            if (!sendTcpLine(req)) {
+                pendingChunks.remove(id);
+                return false;
             }
+            long deadline = System.currentTimeMillis() + 30000L;
+            synchronized (cw) {
+                while (!cw.done && System.currentTimeMillis() < deadline) {
+                    if (cancel != null && cancel.isCancelled()) {
+                        JSONObject cPkt = new JSONObject();
+                        cPkt.put("type", "fetch_cancel");
+                        cPkt.put("id", id);
+                        sendTcpLine(cPkt);
+                        if (cw.session != null) cw.session.cancel(true);
+                        pendingChunks.remove(id);
+                        return false;
+                    }
+                    cw.wait(400L);
+                }
+                if (!cw.done && cw.session != null) cw.session.cancel(false);
+                return cw.ok;
+            }
+        } catch (Exception e) {
+            return false;
+        } finally {
+            pendingChunks.remove(id);
         }
-        return null;
     }
 
     public void loadBitmapAsync(final String pathUrl, final int maxW, final int maxH, final boolean rgb565, final DataCallback<android.graphics.Bitmap> cb) {
@@ -1407,51 +2333,78 @@ public final class SyncEngine {
             cb.onResult(mem);
             return;
         }
-        netExec.execute(new Runnable() {
+        final int lGen = lifecycleGen.get();
+        submitBitmap(new Runnable() {
             @Override
             public void run() {
                 android.graphics.Bitmap bmp = null;
                 try {
-                    byte[] raw = downloadBinaryCached(pathUrl);
-                    bmp = raw != null ? cache.loadOrDecode(pathUrl, raw, maxW, maxH, rgb565) : null;
+                    bmp = cache.decodeExistingAsset(pathUrl, maxW, maxH, rgb565);
+                    if (bmp == null && ensureBinaryCachedOnDisk(pathUrl, null)) {
+                        bmp = cache.decodeExistingAsset(pathUrl, maxW, maxH, rgb565);
+                    }
                 } catch (Throwable ignored) {
                     bmp = null;
                 }
-                final android.graphics.Bitmap out = bmp;
-                main.post(new Runnable() { @Override public void run() { cb.onResult(out); } });
+                final android.graphics.Bitmap outBmp = bmp;
+                postMain(lGen, new Runnable() { @Override public void run() { cb.onResult(outBmp); } });
             }
         });
     }
 
     public static String httpRequest(String urlStr, String method, String jsonBody, String keyHeader) throws Exception {
+        return httpRequest(urlStr, method, jsonBody, keyHeader, null);
+    }
+
+    public static String httpRequest(String urlStr, String method, String jsonBody, String keyHeader, String devId) throws Exception {
         URL u = new URL(urlStr);
         HttpURLConnection c = (HttpURLConnection) u.openConnection();
-        c.setRequestMethod(method);
-        c.setConnectTimeout(4000);
-        c.setReadTimeout(6000);
-        if (keyHeader != null && keyHeader.length() > 0) c.setRequestProperty("X-PhoneBox-Key", keyHeader);
-        if (jsonBody != null) {
-            c.setDoOutput(true);
-            c.setRequestProperty("Content-Type", "application/json");
-            byte[] b = jsonBody.getBytes("UTF-8");
-            OutputStream os = c.getOutputStream();
-            os.write(b);
-            os.flush();
-            os.close();
+        try {
+            c.setRequestMethod(method);
+            c.setConnectTimeout(4000);
+            c.setReadTimeout(6000);
+            if (keyHeader != null && keyHeader.length() > 0) {
+                c.setRequestProperty("X-PhoneBox-Key", keyHeader);
+                if (devId != null && devId.length() > 0) c.setRequestProperty("X-PhoneBox-Device", devId);
+                String pathWithQuery = (u.getPath() != null && u.getPath().length() > 0 ? u.getPath() : "/")
+                    + (u.getQuery() != null && u.getQuery().length() > 0 ? "?" + u.getQuery() : "");
+                String ts = String.valueOf(System.currentTimeMillis());
+                String nonce = SessionAuth.newNonce();
+                String sig = SessionAuth.buildHttpSignature(keyHeader, method, pathWithQuery, ts, nonce, jsonBody);
+                c.setRequestProperty("X-PhoneBox-Ts", ts);
+                c.setRequestProperty("X-PhoneBox-Nonce", nonce);
+                c.setRequestProperty("X-PhoneBox-Sig", sig);
+            }
+            if (jsonBody != null) {
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "application/json");
+                byte[] b = jsonBody.getBytes("UTF-8");
+                OutputStream os = c.getOutputStream();
+                try {
+                    os.write(b);
+                    os.flush();
+                } finally {
+                    os.close();
+                }
+            }
+            int code = c.getResponseCode();
+            InputStream is = code < 400 ? c.getInputStream() : c.getErrorStream();
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            if (is != null) {
+                try {
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
+                } finally {
+                    is.close();
+                }
+            }
+            String resp = new String(bos.toByteArray(), "UTF-8");
+            if (code >= 400) throw new Exception("HTTP " + code + ": " + resp);
+            return resp;
+        } finally {
+            c.disconnect();
         }
-        int code = c.getResponseCode();
-        InputStream is = code < 400 ? c.getInputStream() : c.getErrorStream();
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        if (is != null) {
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
-            is.close();
-        }
-        c.disconnect();
-        String resp = new String(bos.toByteArray(), "UTF-8");
-        if (code >= 400) throw new Exception("HTTP " + code + ": " + resp);
-        return resp;
     }
 
     private static void sleepQuiet(long ms) {
@@ -1460,29 +2413,43 @@ public final class SyncEngine {
 
     private void applyHoroscope(JSONObject h) {
         if (h == null || !h.optBoolean("available", false)) return;
-        String s = h.optString("sign", "");
-        if (!"scorpio".equalsIgnoreCase(s)) return;
-        horoscopeSign = "scorpio";
+        String s = OfflineHoroscope.normalizeSign(h.optString("sign", horoscopeSign));
+        if (!s.equalsIgnoreCase(horoscopeSign)) return;
         horoscopeData = h;
         prefs.edit()
-            .putString("horoscope_sign", "scorpio")
+            .putString("horoscope_sign", horoscopeSign)
             .putString("horoscope_json", h.toString())
             .apply();
     }
 
+    public boolean isHoroscopeRefreshOnCooldown() {
+        return System.currentTimeMillis() - lastHoroscopeRefreshMs < 10000L;
+    }
+
     public void loadHoroscope(final String signInput, final boolean force, final DataCallback<JSONObject> cb) {
-        final String sign = "scorpio";
-        horoscopeSign = "scorpio";
-        prefs.edit().putString("horoscope_sign", "scorpio").apply();
-        String todayKey = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+        final String sign = OfflineHoroscope.normalizeSign(
+            (signInput != null && signInput.trim().length() > 0) ? signInput : horoscopeSign
+        );
+        horoscopeSign = sign;
+        prefs.edit().putString("horoscope_sign", sign).apply();
+        final String todayKey = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new java.util.Date());
         if (!force && horoscopeData != null
-            && sign.equals(horoscopeData.optString("sign", ""))
-            && todayKey.equals(horoscopeData.optString("dateKey", ""))
+            && OfflineHoroscope.shouldAcceptResponse(horoscopeData.optString("sign", ""), horoscopeData.optString("dateKey", ""), sign, todayKey)
             && "live".equals(horoscopeData.optString("source", ""))) {
             cb.onResult(horoscopeData);
             return;
         }
-        netExec.execute(new Runnable() {
+        if (force) {
+            if (isHoroscopeRefreshOnCooldown()) {
+                boolean match = horoscopeData != null
+                    && OfflineHoroscope.shouldAcceptResponse(horoscopeData.optString("sign", ""), horoscopeData.optString("dateKey", ""), sign, todayKey);
+                cb.onResult(match ? horoscopeData : buildOfflineHoroscope(sign, horoscopeBirthdate));
+                return;
+            }
+            lastHoroscopeRefreshMs = System.currentTimeMillis();
+        }
+        final int lGen = lifecycleGen.get();
+        submitNet(new Runnable() {
             @Override
             public void run() {
                 JSONObject out = null;
@@ -1494,76 +2461,200 @@ public final class SyncEngine {
                             try {
                                 JSONObject body = new JSONObject();
                                 body.put("sign", sign);
-                                httpRequest("http://" + getEffectiveHost() + ":" + httpPort + "/api/horoscope", "POST", body.toString(), pairingKey);
+                                httpRequest("http://" + getEffectiveHost() + ":" + httpPort + "/api/horoscope", "POST", body.toString(), pairingKey, deviceId);
                             } catch (Exception ignored) {}
                         } else {
                             JSONObject pkt = new JSONObject();
                             pkt.put("type", "horoscope_sign");
-                            pkt.put("id", msgSeq++);
+                            pkt.put("id", msgSeq.getAndIncrement());
                             pkt.put("sign", sign);
                             sendTcpLine(pkt);
                         }
                     }
                 } catch (Exception ignored) {}
                 if (out == null || !out.optBoolean("available", false)) {
-                    out = buildOfflineHoroscope(sign);
+                    out = buildOfflineHoroscope(sign, horoscopeBirthdate);
                 }
-                applyHoroscope(out);
                 final JSONObject finalOut = out;
-                main.post(new Runnable() { @Override public void run() { cb.onResult(finalOut); } });
+                postMain(lGen, new Runnable() {
+                    @Override public void run() {
+                        String currentToday = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new java.util.Date());
+                        if (OfflineHoroscope.shouldAcceptResponse(finalOut.optString("sign", sign), finalOut.optString("dateKey", todayKey), horoscopeSign, currentToday)) {
+                            applyHoroscope(finalOut);
+                            cb.onResult(finalOut);
+                        } else {
+                            cb.onResult(null);
+                        }
+                    }
+                });
             }
         });
     }
 
-    public static JSONObject buildOfflineHoroscope(String sign) {
-        String[][] signs = {
-            {"aries", "Aries", "\u2648", "Mar 21 - Apr 19", "Fire", "Mars"},
-            {"taurus", "Taurus", "\u2649", "Apr 20 - May 20", "Earth", "Venus"},
-            {"gemini", "Gemini", "\u264A", "May 21 - Jun 20", "Air", "Mercury"},
-            {"cancer", "Cancer", "\u264B", "Jun 21 - Jul 22", "Water", "Moon"},
-            {"leo", "Leo", "\u264C", "Jul 23 - Aug 22", "Fire", "Sun"},
-            {"virgo", "Virgo", "\u264D", "Aug 23 - Sep 22", "Earth", "Mercury"},
-            {"libra", "Libra", "\u264E", "Sep 23 - Oct 22", "Air", "Venus"},
-            {"scorpio", "Scorpio", "\u264F", "Oct 23 - Nov 21", "Water", "Pluto"},
-            {"sagittarius", "Sagittarius", "\u2650", "Nov 22 - Dec 21", "Fire", "Jupiter"},
-            {"capricorn", "Capricorn", "\u2651", "Dec 22 - Jan 19", "Earth", "Saturn"},
-            {"aquarius", "Aquarius", "\u2652", "Jan 20 - Feb 18", "Air", "Uranus"},
-            {"pisces", "Pisces", "\u2653", "Feb 19 - Mar 20", "Water", "Neptune"}
-        };
-        String[] chosen = signs[7];
-        for (String[] s : signs) {
-            if (s[0].equalsIgnoreCase(sign)) { chosen = s; break; }
+    private final java.util.concurrent.ConcurrentHashMap<String, JSONObject> appleAlbumCache = new java.util.concurrent.ConcurrentHashMap<String, JSONObject>();
+
+    public void fetchAppleLibrary(final boolean refresh, final DataCallback<JSONObject> cb) {
+        final int lGen = lifecycleGen.get();
+        submitNet(new Runnable() {
+            @Override public void run() {
+                JSONObject out = null;
+                try {
+                    if (isPaired() && getEffectiveHost().length() > 0) {
+                        out = fetchJsonSmart(refresh ? "/api/apple/library?refresh=1" : "/api/apple/library");
+                        if (out != null && out.has("artists")) {
+                            prefs.edit().putString("apple_lib_json", out.toString()).apply();
+                        }
+                    }
+                } catch (Exception ignored) {}
+                if (out == null) {
+                    try {
+                        String cached = prefs.getString("apple_lib_json", "");
+                        if (cached.length() > 0) out = new JSONObject(cached);
+                    } catch (Exception ignored) {}
+                }
+                final JSONObject res = out;
+                postMain(lGen, new Runnable() { @Override public void run() { cb.onResult(res); } });
+            }
+        });
+    }
+
+    public void fetchAppleAlbumTracks(final String collectionId, final boolean refresh, final DataCallback<JSONObject> cb) {
+        if (collectionId == null || collectionId.trim().length() == 0) {
+            cb.onResult(null);
+            return;
         }
-        String todayKey = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
-        String dateFmt = new java.text.SimpleDateFormat("EEEE, MMM d", java.util.Locale.US).format(new java.util.Date());
-        int seed = Math.abs((todayKey + "|" + chosen[0]).hashCode());
-        String[] colors = {"Midnight Blue", "Warm Amber", "Emerald", "Coral Rose", "Silver Mist", "Gold", "Violet", "Teal"};
-        String[] moods = {"Focused", "Radiant", "Calm", "Inspired", "Confident", "Curious", "Balanced", "Driven"};
-        String[] readings = {
-            "Clarity arrives early today when you focus on one priority instead of scattering attention. Short focused work blocks outperform marathon effort, and relaxing with music this evening restores easy confidence.",
-            "Steady momentum favors thoughtful conversations and wrapping up unfinished details. Trust calm observation before committing, and celebrate one concrete win before turning in tonight.",
-            "Your intuition is especially sharp right now. Organizing your workspace mid-day clears mental clutter and opens room for fresh creative ideas to flow naturally.",
-            "Warmth in personal exchanges softens tension and aligns shared plans. Keep an eye on pacing through the afternoon and protect a peaceful evening window."
-        };
+        final String cid = collectionId.trim();
+        if (!refresh) {
+            final JSONObject mem = appleAlbumCache.get(cid);
+            if (mem != null) {
+                cb.onResult(mem);
+                return;
+            }
+        }
+        final int lGen = lifecycleGen.get();
+        submitNet(new Runnable() {
+            @Override public void run() {
+                JSONObject out = null;
+                try {
+                    if (isPaired() && getEffectiveHost().length() > 0) {
+                        String path = "/api/apple/album?id=" + java.net.URLEncoder.encode(cid, "UTF-8") + (refresh ? "&refresh=1" : "");
+                        out = fetchJsonSmart(path);
+                        if (out != null && out.optBoolean("ok", false)) {
+                            if (appleAlbumCache.size() >= 48) appleAlbumCache.clear();
+                            appleAlbumCache.put(cid, out);
+                        }
+                    }
+                } catch (Exception ignored) {}
+                final JSONObject res = out;
+                postMain(lGen, new Runnable() { @Override public void run() { cb.onResult(res); } });
+            }
+        });
+    }
+
+    public void searchAppleCatalog(final String query, final DataCallback<JSONObject> cb) {
+        final String q = query != null ? query.trim() : "";
+        if (q.length() == 0) {
+            cb.onResult(null);
+            return;
+        }
+        final int lGen = lifecycleGen.get();
+        submitNet(new Runnable() {
+            @Override public void run() {
+                JSONObject out = null;
+                try {
+                    if (isPaired() && getEffectiveHost().length() > 0) {
+                        out = fetchJsonSmart("/api/apple/search?q=" + java.net.URLEncoder.encode(q, "UTF-8"));
+                    }
+                } catch (Exception ignored) {}
+                final JSONObject res = out;
+                postMain(lGen, new Runnable() { @Override public void run() { cb.onResult(res); } });
+            }
+        });
+    }
+
+    public void updateFavoriteArtists(final String action, final String name, final DataCallback<JSONObject> cb) {
+        final int lGen = lifecycleGen.get();
+        submitNet(new Runnable() {
+            @Override public void run() {
+                JSONObject res = null;
+                try {
+                    if (activeOut != null && !authRevoked && isPaired()) {
+                        int id = msgSeq.getAndIncrement();
+                        AckWaiter aw = new AckWaiter(null, null);
+                        pendingAcks.put(id, aw);
+                        JSONObject pkt = new JSONObject();
+                        pkt.put("type", "apple_favorites");
+                        pkt.put("id", id);
+                        pkt.put("action", action);
+                        pkt.put("name", name);
+                        try {
+                            if (sendTcpLine(pkt)) {
+                                long deadline = System.currentTimeMillis() + 4500L;
+                                synchronized (aw) {
+                                    while (!aw.done) {
+                                        long rem = deadline - System.currentTimeMillis();
+                                        if (rem <= 0) break;
+                                        aw.wait(rem);
+                                    }
+                                }
+                                if (aw.resp != null) res = aw.resp.optJSONObject("res");
+                            }
+                        } finally {
+                            pendingAcks.remove(id);
+                        }
+                    }
+                    String host = getEffectiveHost();
+                    if (res == null && !"usb".equals(connModePref) && !authRevoked && host.length() > 0 && isPaired()) {
+                        JSONObject body = new JSONObject();
+                        body.put("action", action);
+                        body.put("name", name);
+                        String raw = httpRequest("http://" + host + ":" + httpPort + "/api/apple/favorites", "POST", body.toString(), pairingKey, deviceId);
+                        res = new JSONObject(raw);
+                    }
+                } catch (Exception ignored) {}
+                final JSONObject out = res;
+                postMain(lGen, new Runnable() { @Override public void run() { if (cb != null) cb.onResult(out); } });
+            }
+        });
+    }
+
+    public void openInAppleMusic(final String appleUrl, final String label) {
+        if (appleUrl == null || appleUrl.trim().length() == 0) return;
+        try {
+            JSONObject cmd = new JSONObject();
+            cmd.put("kind", "apple_music");
+            cmd.put("action", "open");
+            cmd.put("url", appleUrl.trim());
+            sendControl(cmd, new ControlCallback() {
+                @Override public void onResult(boolean ok, String msg) {
+                    toast(ok ? ("Opening " + (label != null && label.length() > 0 ? label : "in Apple Music") + " on PC") : msg);
+                }
+            });
+        } catch (Exception ignored) {}
+    }
+
+    public static JSONObject buildOfflineHoroscope(String sign, String birthdate) {
+        OfflineHoroscope.Reading r = OfflineHoroscope.generate(sign, birthdate, System.currentTimeMillis());
         JSONObject o = new JSONObject();
         try {
             o.put("available", true);
-            o.put("sign", chosen[0]);
-            o.put("name", chosen[1]);
-            o.put("symbol", chosen[2]);
-            o.put("dates", chosen[3]);
-            o.put("element", chosen[4]);
-            o.put("planet", chosen[5]);
-            o.put("dateKey", todayKey);
-            o.put("date", dateFmt);
-            o.put("horoscope", readings[seed % readings.length]);
-            o.put("love", 72 + (seed % 26));
-            o.put("career", 74 + ((seed / 7) % 25));
-            o.put("wellness", 73 + ((seed / 13) % 25));
-            o.put("luckyNumber", 1 + ((seed / 3) % 99));
-            o.put("luckyColor", colors[(seed / 5) % colors.length]);
-            o.put("mood", moods[(seed / 11) % moods.length]);
-            o.put("source", "daily-offline");
+            o.put("sign", r.sign);
+            o.put("name", r.name);
+            o.put("symbol", r.symbol);
+            o.put("dates", r.dates);
+            o.put("element", r.element);
+            o.put("planet", r.planet);
+            o.put("birthdate", r.birthdate);
+            o.put("dateKey", r.dateKey);
+            o.put("date", r.dateFormatted);
+            o.put("horoscope", r.horoscope);
+            o.put("love", r.love);
+            o.put("career", r.career);
+            o.put("wellness", r.wellness);
+            o.put("luckyNumber", r.luckyNumber);
+            o.put("luckyColor", r.luckyColor);
+            o.put("mood", r.mood);
+            o.put("source", r.source);
         } catch (Exception ignored) {}
         return o;
     }

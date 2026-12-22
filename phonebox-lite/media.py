@@ -17,6 +17,7 @@ class Media:
         self.state_lock = threading.Lock()
         self.stop = threading.Event()
         self.wake = threading.Event()
+        # Stay fully dormant until a media-facing screen or a control touches the worker.
         self.active_until = 0.0
         self.last_sig = ""
         self.seq = 0
@@ -69,7 +70,10 @@ class Media:
                 payload.update(extra)
                 self.process.stdin.write(json.dumps(payload) + "\n")
                 self.process.stdin.flush()
-                return self.output.get(timeout=18 if fresh else 6)
+                res = self.output.get(timeout=18 if fresh else 6)
+                if action != "state":
+                    self.touch(6.0)
+                return res
             except (OSError, ValueError, queue.Empty):
                 self.kill()
                 return {"ok": False, "available": False, "error": "Windows media session is unavailable."}
@@ -78,15 +82,23 @@ class Media:
         self.active_until = max(self.active_until, time.monotonic() + seconds)
         self.wake.set()
 
+    def suspend_if_idle(self):
+        """Drop active media window and wake poll loop so dormant workers close cleanly."""
+        self.active_until = 0.0
+        self.wake.set()
+
     def poll(self):
         while not self.stop.is_set():
             now = time.monotonic()
-            idle_for = now - self.active_until
-            if idle_for > 180.0:
+            active_until = self.active_until
+            idle_for = now - active_until
+            if active_until <= 0.0 or idle_for > 12.0:
                 if self.process is not None:
                     with self.lock:
-                        self.kill()
-                self.wake.wait(2.5)
+                        active_until = self.active_until
+                        if active_until <= 0.0 or (time.monotonic() - active_until) > 12.0:
+                            self.kill()
+                self.wake.wait(30.0)
                 self.wake.clear()
                 continue
             state = self.call("state")
@@ -101,7 +113,7 @@ class Media:
                     self.seq += 1
             active = idle_for < 0
             playing = bool(state.get("available") and state.get("status") == "Playing")
-            delay = 0.4 if (active and playing) else (1.8 if active else 4.0)
+            delay = 0.45 if (active and playing) else (1.8 if active else 4.0)
             self.wake.wait(delay)
             self.wake.clear()
 
@@ -199,6 +211,18 @@ def run_macro(identifier):
         _send_vk([0xAD])  # VK_VOLUME_MUTE
     else:
         raise ValueError("Unknown macro")
+
+
+def open_apple_music(url):
+    from urllib.parse import urlsplit
+    raw = str(url or "").strip()
+    if not raw or len(raw) > 300 or any(c.isspace() or c in ('"', "'", "<", ">") for c in raw):
+        raise ValueError("Invalid Apple Music URL")
+    parts = urlsplit(raw)
+    if parts.scheme.lower() not in ("https", "musics") or parts.netloc.lower() not in ("music.apple.com", "embed.music.apple.com"):
+        raise ValueError("Only music.apple.com links are allowed")
+    target = "musics://" + parts.netloc + (parts.path or "/") + (("?" + parts.query) if parts.query else "")
+    os.startfile(target)
 
 
 def launch_shortcut(identifier, custom_urls=None):

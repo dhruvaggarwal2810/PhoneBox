@@ -66,6 +66,7 @@ class DesktopRenderer:
         finally:
             with self.lock:
                 self.error = "Desktop renderer stopped. Restart PhoneBox Lite."
+                self.cond.notify_all()
 
     def set_paused(self, paused):
         paused = bool(paused)
@@ -116,6 +117,13 @@ class DesktopRenderer:
                                creationflags=subprocess.CREATE_NO_WINDOW)
             else:
                 self.process.kill()
-        self.process.stdin.close()
+        for pipe in (self.process.stdin,):
+            try:
+                pipe.close()
+            except (ValueError, OSError):
+                pass
         self.reader.join(timeout=2)
-        self.process.stdout.close()
+        try:
+            self.process.stdout.close()
+        except (ValueError, OSError):
+            pass

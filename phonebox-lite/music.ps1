@@ -62,32 +62,65 @@ public class AudioVol {
         int GetChannelVolumeLevelScalar(uint nChannel, out float pfLevel); int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
         int GetMute(out bool pbMute);
     }
+    static IAudioEndpointVolume _cachedEp;
     static IAudioEndpointVolume Ep() {
+        if (_cachedEp != null) return _cachedEp;
         var t = Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"));
-        var en = (IMMDeviceEnumerator)Activator.CreateInstance(t);
-        IMMDevice dev; en.GetDefaultAudioEndpoint(0, 1, out dev);
-        var iid = typeof(IAudioEndpointVolume).GUID; object o;
-        dev.Activate(ref iid, 23, IntPtr.Zero, out o);
-        return (IAudioEndpointVolume)o;
+        IMMDeviceEnumerator en = null;
+        IMMDevice dev = null;
+        try {
+            en = (IMMDeviceEnumerator)Activator.CreateInstance(t);
+            en.GetDefaultAudioEndpoint(0, 1, out dev);
+            if (dev == null) throw new COMException("No audio endpoint");
+            var iid = typeof(IAudioEndpointVolume).GUID; object o;
+            dev.Activate(ref iid, 23, IntPtr.Zero, out o);
+            _cachedEp = (IAudioEndpointVolume)o;
+            return _cachedEp;
+        } finally {
+            if (dev != null) try { Marshal.ReleaseComObject(dev); } catch {}
+            if (en != null) try { Marshal.ReleaseComObject(en); } catch {}
+        }
     }
-    public static int Level() { float v; Ep().GetMasterVolumeLevelScalar(out v); return (int)Math.Round(v * 100); }
-    public static bool Muted() { bool m; Ep().GetMute(out m); return m; }
-    public static void Set(int pct) { var g = Guid.Empty; Ep().SetMasterVolumeLevelScalar(Math.Max(0f, Math.Min(1f, pct / 100f)), ref g); }
-    public static void Mute(bool m) { var g = Guid.Empty; Ep().SetMute(m, ref g); }
+    static void ResetEp() {
+        if (_cachedEp != null) { try { Marshal.ReleaseComObject(_cachedEp); } catch {} _cachedEp = null; }
+    }
+    public static int Level() {
+        try { float v; Ep().GetMasterVolumeLevelScalar(out v); return (int)Math.Round(v * 100); }
+        catch { ResetEp(); float v; Ep().GetMasterVolumeLevelScalar(out v); return (int)Math.Round(v * 100); }
+    }
+    public static bool Muted() {
+        try { bool m; Ep().GetMute(out m); return m; }
+        catch { ResetEp(); bool m; Ep().GetMute(out m); return m; }
+    }
+    public static void Set(int pct) {
+        var g = Guid.Empty;
+        try { Ep().SetMasterVolumeLevelScalar(Math.Max(0f, Math.Min(1f, pct / 100f)), ref g); }
+        catch { ResetEp(); Ep().SetMasterVolumeLevelScalar(Math.Max(0f, Math.Min(1f, pct / 100f)), ref g); }
+    }
+    public static void Mute(bool m) {
+        var g = Guid.Empty;
+        try { Ep().SetMute(m, ref g); }
+        catch { ResetEp(); Ep().SetMute(m, ref g); }
+    }
 }
 "@
 $managerType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
 $propertiesType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType=WindowsRuntime]
+$streamType = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType=WindowsRuntime]
 $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
     $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 -and
     $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+} | Select-Object -First 1
+$asStream = [System.IO.WindowsRuntimeStreamExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsStream' -and $_.GetParameters().Count -eq 1
 } | Select-Object -First 1
 function Await-Result($operation, $resultType) {
     $task = $asTask.MakeGenericMethod($resultType).Invoke($null, @($operation))
     if (-not $task.Wait(4000)) { throw 'Media app did not respond.' }
     return $task.Result
 }
-$manager = Await-Result ($managerType::RequestAsync()) $managerType
+$manager = $null
+try { $manager = Await-Result ($managerType::RequestAsync()) $managerType } catch {}
 $artId = ''
 $artwork = ''
 $artRetries = 0
@@ -109,9 +142,12 @@ while ($null -ne ($line = [Console]::ReadLine())) {
             @{ ok = $true; volume = [AudioVol]::Level(); muted = [AudioVol]::Muted() } | ConvertTo-Json -Compress
             continue
         }
-        $session = $manager.GetCurrentSession()
+        if ($null -eq $manager) {
+            try { $manager = Await-Result ($managerType::RequestAsync()) $managerType } catch {}
+        }
+        $session = if ($null -ne $manager) { $manager.GetCurrentSession() } else { $null }
         try {
-            $allSessions = $manager.GetSessions()
+            $allSessions = if ($null -ne $manager) { $manager.GetSessions() } else { $null }
             if ($allSessions -and $allSessions.Count -gt 0) {
                 $playingSession = $null
                 foreach ($s in $allSessions) {
@@ -147,13 +183,9 @@ while ($null -ne ($line = [Console]::ReadLine())) {
                     if ($artRetries -le 12 -or ($artRetries % 3 -eq 0)) {
                         try {
                             if ($null -ne $props.Thumbnail) {
-                                $streamType = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType=WindowsRuntime]
                                 $stream = Await-Result ($props.Thumbnail.OpenReadAsync()) $streamType
                                 try {
                                     if ($null -ne $stream) {
-                                        $asStream = [System.IO.WindowsRuntimeStreamExtensions].GetMethods() | Where-Object {
-                                            $_.Name -eq 'AsStream' -and $_.GetParameters().Count -eq 1
-                                        } | Select-Object -First 1
                                         $readStream = $asStream.Invoke($null, @($stream))
                                         $memory = [IO.MemoryStream]::new()
                                         try {
@@ -167,7 +199,7 @@ while ($null -ne ($line = [Console]::ReadLine())) {
                                             if ($normalized -ne '') { $artwork = $normalized }
                                         } finally { $memory.Dispose(); $readStream.Dispose() }
                                     }
-                                } finally { }
+                                } finally { if ($null -ne $stream) { try { $stream.Dispose() } catch {} } }
                             }
                         } catch { $artwork = '' }
                     }

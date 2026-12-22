@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 const crypto = require('crypto');
 const readline = require('readline');
 const input = readline.createInterface({ input: process.stdin });
-let browser, page, stopping = false, paused = false, chain = Promise.resolve(), lastTick = 0, lastHash = '';
+let browser, page, stopping = false, paused = false, chain = Promise.resolve(), lastTick = 0, lastHash = '', frameTimer = null;
 function send(value) { process.stdout.write(JSON.stringify(value) + '\n'); }
 async function frame(ack, force) {
   if (!page || stopping) return;
@@ -20,19 +20,22 @@ async function frame(ack, force) {
 }
 async function stop() {
   stopping = true;
-  if (browser) await browser.close();
+  if (frameTimer) { clearInterval(frameTimer); frameTimer = null; }
+  if (browser) { try { await browser.close(); } catch (_) {} browser = null; }
   process.exit(0);
 }
 async function command(message) {
   if (message.type === 'start') {
-    browser = await chromium.launchPersistentContext(message.profile, {
-      headless: true, viewport: { width: 1024, height: 600 }, deviceScaleFactor: 1 });
+    const launchOptions = {
+      headless: true, viewport: { width: 1024, height: 600 }, deviceScaleFactor: 1 };
+    if (process.env.PHONEBOX_CHROMIUM_PATH) launchOptions.executablePath = process.env.PHONEBOX_CHROMIUM_PATH;
+    browser = await chromium.launchPersistentContext(message.profile, launchOptions);
     page = browser.pages()[0] || await browser.newPage();
     await page.addInitScript(key => localStorage.setItem('pbl-key', key), message.key);
     await page.goto(`http://127.0.0.1:${message.port}/desktop/`, { waitUntil: 'load', timeout: 20000 });
     await page.waitForFunction(() => window.dashboardReady === true);
     await frame(0, true);
-    setInterval(async () => {
+    frameTimer = setInterval(async () => {
       if (stopping || paused || command.busy) return;
       const now = Date.now();
       let state = { fast: false, idleStatic: false };
@@ -81,8 +84,7 @@ function fail(error) { send({ type: 'error', message: String(error.message || er
 input.on('line', line => {
   try {
     const message = JSON.parse(line);
-    if (message.type === 'stop') { stop(); return; }
     chain = chain.then(() => command(message)).catch(fail);
   } catch (error) { fail(error); }
 });
-input.on('close', stop);
+input.on('close', () => { chain = chain.then(() => stop()).catch(() => stop()); });

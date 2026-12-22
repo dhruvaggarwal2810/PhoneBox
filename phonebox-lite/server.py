@@ -18,7 +18,7 @@ import time
 import html
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import SimpleCookie
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
@@ -471,6 +471,57 @@ def fetch_lrclib(title, artist, album="", duration=None):
     return {"available": bool(synced or plain), "synced": synced, "plain": plain}
 
 
+APPLE_CACHE_VER = 2
+
+DEFAULT_FAVORITE_ARTISTS = [
+    "The Weeknd", "Cheema Y & Gur Sidhu", "Drake", "Don Toliver", "Lithe",
+    "Travis Scott", "The Neighbourhood", "Charlie Puth", "Rihanna",
+    "Wiz Khalifa", "Taylor Swift", "Arijit Singh",
+]
+
+FAVORITE_ARTIST_PINS = {
+    "the weeknd": ["1440870373", "1499385848", "1793702595", "1682817924"],
+    "cheema y & gur sidhu": ["6838298907", "1796165811"],
+    "drake": ["1475179452"],
+    "don toliver": ["1502318851"],
+    "lithe": ["1802998921", "1849033111"],
+    "travis scott": ["1708274558"],
+    "the neighbourhood": ["1030115907"],
+}
+
+ARTIST_ACCENT_PRESETS = [
+    ("#C22539", "#D4891C"),
+    ("#1E3A8A", "#7C3AED"),
+    ("#BE123C", "#F43F5E"),
+    ("#B45309", "#15803D"),
+    ("#6D28D9", "#EC4899"),
+    ("#0F766E", "#0284C7"),
+]
+
+
+def _mzstatic_art_url(raw_url, size=512):
+    u = str(raw_url or "").strip()
+    if not u:
+        return ""
+    u = re.sub(r"/\d+x\d+bb\.(jpg|jpeg|png)$", "/%dx%dbb.\\1" % (size, size), u)
+    return u
+
+
+def _wrap_apple_art_path(raw_url):
+    u = _mzstatic_art_url(raw_url, 512)
+    if not re.match(r"^https://is\d*-ssl\.mzstatic\.com/[^\s<>\"']+\.(jpg|jpeg|png)$", u, re.I):
+        return ""
+    return "/api/apple/art?u=" + quote(u, safe="")
+
+
+def _valid_apple_music_url(raw_url):
+    raw = str(raw_url or "").strip()
+    if not raw or len(raw) > 300 or any(c.isspace() or c in ('"', "'", "<", ">") for c in raw):
+        return False
+    parts = urlsplit(raw)
+    return parts.scheme.lower() in ("https", "musics") and parts.netloc.lower() in ("music.apple.com", "embed.music.apple.com")
+
+
 WALLPAPER_CATALOG = [
     {"id": "unsplash-starry-alp", "name": "Unsplash Starry Alpine Night", "category": "Unsplash", "url": "/wallpapers/unsplash-starry-alp.jpg"},
     {"id": "unsplash-yosemite", "name": "Unsplash Yosemite Sunset", "category": "Unsplash", "url": "/wallpapers/unsplash-yosemite.jpg"},
@@ -575,6 +626,7 @@ def default_user_preferences():
             "highContrast": False, "largeText": False, "dimLevel": 0,
         },
         "favorites": [],
+        "favoriteArtists": list(DEFAULT_FAVORITE_ARTISTS),
         "nightWallpaper": "",
         "dayWallpaper": "",
         "customShortcuts": {},
@@ -610,6 +662,7 @@ class DashboardServer(ThreadingHTTPServer):
         self.pin_expires = time.monotonic() + 15 * 60
         self.pair_lock = threading.Lock()
         self.pair_attempts = {}
+        self.hosts_lock = threading.Lock()
         self.allowed_hosts = {"127.0.0.1", "localhost", *local_addresses()}
         self.stats = stats
         self.renderer = None
@@ -624,9 +677,14 @@ class DashboardServer(ThreadingHTTPServer):
         self.art_misses = {}
         self.art_fetching = set()
         self.art_lock = threading.Lock()
+        self.apple_lock = threading.Lock()
+        self.apple_art_cache = {}
+        self.apple_mem_cache = None
+        self.apple_mem_cache_path = None
         self._file_cache = {}
         self._file_cache_lock = threading.Lock()
         self.photo_dir = ROOT / ".local"
+        self.apple_cache_file = self.photo_dir / "apple_music_cache.json"
         self.album_dir = self.photo_dir / "album"
         self.notes_file = self.photo_dir / "notes.json"
         self.settings_file = self.photo_dir / "settings.json"
@@ -639,9 +697,17 @@ class DashboardServer(ThreadingHTTPServer):
         self.weather_at = 0.0
         self.weather_fetching = False
         self.weather_lock = threading.Lock()
-        self.notes_lock = threading.Lock()
-        self.focus_lock = threading.Lock()
-        self.productivity_lock = threading.Lock()
+        self.doc_lock = threading.Lock()
+        self.device_lock = threading.Lock()
+        self.leases_lock = threading.Lock()
+        self.nonce_lock = threading.Lock()
+        self._doc_cache = None
+        self._doc_cache_sig = None
+        self._devices_cache = None
+        self._devices_cache_path = None
+        self._master_cred_gen = 1
+        self._last_seen_persist_at = {}
+        self.connection_file = ROOT / ".local" / "connection.json"
         self.focus_file = self.photo_dir / "focus.json"
         self.view_lock = threading.Lock()
         self.display_view = None
@@ -649,18 +715,56 @@ class DashboardServer(ThreadingHTTPServer):
         self.last_frame_req = 0.0
         self.client_screen = "clock"
         self.client_perf = "balanced"
+        self.http_leases = {}
+        self._prev_media_wanted = False
+        self.recent_nonces = {}
         self.native_bridge = None
         self.wallpaper_dir = ROOT / "static" / "wallpapers"
         self.wallpaper_catalog = WALLPAPER_CATALOG
         self.state = None
         self.state_lock = threading.Lock()
+        self.change_lock = threading.Lock()
+        self.change_seq = 0
         self.stop_sampling = threading.Event()
         if stats:
             self.sampler = threading.Thread(target=self.sample, daemon=True)
             self.sampler.start()
             self.refresh_weather()
 
-    def touch_client(self, is_frame=False, screen=None, perf=None):
+    def pairing_allowed(self, address, now=None):
+        """Use one bounded attempt format across HTTP and native pairing."""
+        now = time.monotonic() if now is None else now
+        with self.pair_lock:
+            stale_ips = [ip for ip, ts in self.pair_attempts.items() if not any(now - t < 60.0 for t in ts)]
+            for ip in stale_ips:
+                self.pair_attempts.pop(ip, None)
+            is_known = address in self.pair_attempts
+            recent = [t for t in self.pair_attempts.get(address, []) if now - t < 60.0]
+            if is_known:
+                self.pair_attempts[address] = recent
+            return len(recent) < 8 and (is_known or len(self.pair_attempts) < 256)
+
+    def pairing_failed(self, address, now=None):
+        now = time.monotonic() if now is None else now
+        with self.pair_lock:
+            recent = [t for t in self.pair_attempts.get(address, []) if now - t < 60.0]
+            recent.append(now)
+            self.pair_attempts[address] = recent[-8:]
+
+    def pairing_succeeded(self, address):
+        with self.pair_lock:
+            self.pair_attempts.pop(address, None)
+
+    def bump_change(self):
+        with self.change_lock:
+            self.change_seq += 1
+            return self.change_seq
+
+    def get_change_seq(self):
+        with self.change_lock:
+            return self.change_seq
+
+    def touch_client(self, is_frame=False, screen=None, perf=None, client_id=None):
         now = time.monotonic()
         self.last_client_at = now
         if screen:
@@ -669,6 +773,61 @@ class DashboardServer(ThreadingHTTPServer):
             self.client_perf = perf
         if is_frame:
             self.last_frame_req = now
+        lease_key = client_id or ("frame" if is_frame else "http")
+        with self.leases_lock:
+            if len(self.http_leases) >= 64:
+                self.http_leases = {k: v for k, v in self.http_leases.items() if now - v["at"] < 20.0}
+            prev = self.http_leases.get(lease_key) or {}
+            self.http_leases[lease_key] = {
+                "screen": screen or prev.get("screen") or self.client_screen,
+                "perf": perf or prev.get("perf") or self.client_perf,
+                "at": now,
+            }
+
+    def release_client_lease(self, client_id):
+        if not client_id:
+            return
+        with self.leases_lock:
+            self.http_leases.pop(client_id, None)
+        self.reconcile_media_demand()
+
+    def effective_demand(self):
+        now = time.monotonic()
+        leases = []
+        if self.native_bridge and hasattr(self.native_bridge, "snapshot_clients"):
+            leases.extend(self.native_bridge.snapshot_clients())
+        with self.leases_lock:
+            expired = [k for k, v in self.http_leases.items() if now - v["at"] >= 20.0]
+            for k in expired:
+                self.http_leases.pop(k, None)
+            leases.extend(list(self.http_leases.values()))
+        active = bool(leases) or (now - self.last_client_at < 20.0)
+        if not active:
+            return {"active": False, "interval": 5.0, "media_wanted": False}
+        fast_screens = ("home", "home_quiet", "modular", "stats", "diagnostics")
+        media_screens = ("music", "artists", "home", "modular", "robot", "apps")
+        has_fast = self.renderer is not None or any(l.get("screen") in fast_screens for l in leases)
+        all_eco_or_idle = bool(leases) and all(l.get("perf") == "eco" or l.get("screen") == "idle" for l in leases)
+        media_wanted = any(l.get("screen") in media_screens for l in leases)
+        if has_fast:
+            interval = 1.5
+        elif all_eco_or_idle:
+            interval = 8.0
+        else:
+            interval = 4.0
+        return {"active": True, "interval": interval, "media_wanted": media_wanted}
+
+    def reconcile_media_demand(self, demand=None):
+        """Suspend active media helper once no connected client wants media."""
+        if demand is None:
+            demand = self.effective_demand()
+        wanted = bool(demand.get("media_wanted"))
+        with self.leases_lock:
+            prev = self._prev_media_wanted
+            self._prev_media_wanted = wanted
+        if prev and not wanted and self.media and hasattr(self.media, "suspend_if_idle"):
+            self.media.suspend_if_idle()
+        return demand
 
     def ensure_renderer(self):
         closing = None
@@ -790,6 +949,302 @@ class DashboardServer(ThreadingHTTPServer):
                 threading.Thread(target=self._fetch_fallback_art_worker, args=(key, title_s, artist or "", album or ""), daemon=True).start()
         return None
 
+    def _load_apple_disk_cache(self):
+        cache_path = self.photo_dir / "apple_music_cache.json"
+        with self.apple_lock:
+            if isinstance(self.apple_mem_cache, dict) and self.apple_mem_cache_path == cache_path:
+                return self.apple_mem_cache
+            self.apple_mem_cache_path = cache_path
+            try:
+                raw = json.loads(cache_path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    raw.setdefault("artists", {})
+                    raw.setdefault("albums", {})
+                    self.apple_mem_cache = raw
+                    return raw
+            except (OSError, ValueError):
+                pass
+            self.apple_mem_cache = {"artists": {}, "albums": {}}
+            return self.apple_mem_cache
+
+    def _save_apple_disk_cache(self, data):
+        cache_path = self.photo_dir / "apple_music_cache.json"
+        with self.apple_lock:
+            self.apple_mem_cache = data
+            self.apple_mem_cache_path = cache_path
+            try:
+                self.photo_dir.mkdir(parents=True, exist_ok=True)
+                tmp = cache_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data), encoding="utf-8")
+                os.replace(tmp, cache_path)
+            except OSError:
+                pass
+
+    def _fetch_itunes_artist_entry(self, name, idx=0):
+        clean_name = str(name or "").strip()[:80]
+        pal = ARTIST_ACCENT_PRESETS[idx % len(ARTIST_ACCENT_PRESETS)]
+        fallback = {
+            "v": APPLE_CACHE_VER,
+            "name": clean_name or "Artist",
+            "subtitle": "Apple Music",
+            "artworkPath": "",
+            "accent": pal[0],
+            "secondary": pal[1],
+            "appleUrl": "https://music.apple.com/in/search?term=" + quote(clean_name),
+            "albums": [],
+            "fetchedAt": int(time.time()),
+        }
+        if not clean_name:
+            return fallback
+        try:
+            albums = []
+            seen_ids = set()
+            hero_art = ""
+            artist_link = fallback["appleUrl"]
+            primary_genre = ""
+
+            def _consume_album_row(r):
+                nonlocal hero_art, artist_link, primary_genre
+                cid = str(r.get("collectionId") or "")
+                cname = str(r.get("collectionName") or "").strip()
+                r_artist = str(r.get("artistName") or clean_name).strip()
+                c_url = str(r.get("collectionViewUrl") or "")
+                if not cid or not cname or cid in seen_ids or not _valid_apple_music_url(c_url):
+                    return False
+                seen_ids.add(cid)
+                art_path = _wrap_apple_art_path(r.get("artworkUrl100"))
+                if not hero_art and art_path:
+                    hero_art = art_path
+                if r.get("artistViewUrl") and _valid_apple_music_url(r.get("artistViewUrl")):
+                    artist_link = r.get("artistViewUrl")
+                if not primary_genre:
+                    primary_genre = str(r.get("primaryGenreName") or "").strip()
+                rel = str(r.get("releaseDate") or "")[:4]
+                albums.append({
+                    "collectionId": cid,
+                    "title": cname[:120],
+                    "artist": r_artist[:80],
+                    "year": rel if rel.isdigit() else "",
+                    "trackCount": int(r.get("trackCount") or 0),
+                    "artworkPath": art_path,
+                    "appleUrl": c_url,
+                })
+                return True
+
+            # 1. Resolve pinned favorite albums first in exact user-specified order
+            pin_ids = FAVORITE_ARTIST_PINS.get(clean_name.lower())
+            if pin_ids:
+                try:
+                    pu = "https://itunes.apple.com/lookup?" + urlencode({"id": ",".join(pin_ids), "country": "IN"})
+                    with urlopen(Request(pu, headers={"User-Agent": "PhoneBoxLite/1.0"}), timeout=5) as resp:
+                        p_res = json.loads(resp.read().decode("utf-8")).get("results") or []
+                    by_id = {str(r.get("collectionId") or ""): r for r in p_res if r.get("collectionId")}
+                    for pid in pin_ids:
+                        row = by_id.get(pid)
+                        if row:
+                            _consume_album_row(row)
+                except Exception:
+                    pass
+
+            # 2. Top up remaining slots (prefer exact artist match & multi-track releases)
+            if len(albums) < 6:
+                u = "https://itunes.apple.com/search?" + urlencode({"term": clean_name, "country": "IN", "media": "music", "entity": "album", "limit": 12})
+                with urlopen(Request(u, headers={"User-Agent": "PhoneBoxLite/1.0"}), timeout=4) as resp:
+                    s_res = json.loads(resp.read().decode("utf-8")).get("results") or []
+                clean_low = clean_name.lower()
+                ranked = sorted(
+                    s_res,
+                    key=lambda r: (
+                        0 if clean_low in str(r.get("artistName") or "").lower() else 1,
+                        0 if int(r.get("trackCount") or 0) > 1 else 1,
+                    ),
+                )
+                for r in ranked:
+                    _consume_album_row(r)
+                    if len(albums) >= 6:
+                        break
+
+            top_sub = (albums[0]["title"] + ((" · " + primary_genre) if primary_genre else "")) if albums else (primary_genre or "Apple Music")
+            return {
+                "v": APPLE_CACHE_VER,
+                "name": clean_name,
+                "subtitle": top_sub[:100],
+                "artworkPath": hero_art,
+                "accent": pal[0],
+                "secondary": pal[1],
+                "appleUrl": artist_link,
+                "albums": albums,
+                "fetchedAt": int(time.time()),
+            }
+        except Exception:
+            return fallback
+
+    def update_favorite_artists(self, action, name):
+        act = str(action or "").strip().lower()
+        clean_name = str(name or "").strip()[:80]
+        if act not in ("add", "remove") or not clean_name:
+            return {"ok": False, "error": "Invalid artist request."}
+        cur = list(self.load_settings().get("favoriteArtists") or DEFAULT_FAVORITE_ARTISTS)
+        if act == "add":
+            if not any(x.lower() == clean_name.lower() for x in cur):
+                if len(cur) >= 24:
+                    return {"ok": False, "error": "Maximum 24 favorite artists allowed."}
+                cur.insert(0, clean_name)
+        else:
+            cur = [x for x in cur if x.lower() != clean_name.lower()]
+        saved = self.save_settings({"favoriteArtists": cur})
+        return {"ok": True, "favoriteArtists": saved.get("favoriteArtists", cur)}
+
+    def get_apple_library(self, force=False):
+        settings = self.load_settings()
+        favs = settings.get("favoriteArtists")
+        if not isinstance(favs, list) or not favs:
+            favs = list(DEFAULT_FAVORITE_ARTISTS)
+        clean_favs = []
+        seen = set()
+        for raw in favs[:24]:
+            s = str(raw or "").strip()[:80]
+            if s and s.lower() not in seen:
+                seen.add(s.lower())
+                clean_favs.append(s)
+        cache = self._load_apple_disk_cache()
+        artists_map = cache.setdefault("artists", {})
+        now_sec = int(time.time())
+        result = []
+        dirty = False
+        for i, name in enumerate(clean_favs):
+            k = name.lower()
+            entry = artists_map.get(k)
+            stale = (
+                force
+                or not isinstance(entry, dict)
+                or entry.get("v") != APPLE_CACHE_VER
+                or (now_sec - int(entry.get("fetchedAt") or 0)) > 86400
+                or (not entry.get("albums") and (now_sec - int(entry.get("fetchedAt") or 0)) > 300)
+            )
+            if stale:
+                entry = self._fetch_itunes_artist_entry(name, i)
+                artists_map[k] = entry
+                dirty = True
+            else:
+                pal = ARTIST_ACCENT_PRESETS[i % len(ARTIST_ACCENT_PRESETS)]
+                entry = dict(entry)
+                entry.setdefault("accent", pal[0])
+                entry.setdefault("secondary", pal[1])
+            result.append(entry)
+        if dirty:
+            self._save_apple_disk_cache(cache)
+        return {"artists": result, "favoriteArtists": clean_favs}
+
+    def get_apple_album_tracks(self, collection_id, force=False):
+        cid = str(collection_id or "").strip()
+        if not re.match(r"^\d{3,20}$", cid):
+            return {"ok": False, "error": "Invalid album ID."}
+        cache = self._load_apple_disk_cache()
+        albums_map = cache.setdefault("albums", {})
+        now_sec = int(time.time())
+        cached = albums_map.get(cid)
+        if not force and isinstance(cached, dict) and cached.get("tracks") and (now_sec - int(cached.get("fetchedAt") or 0)) <= 86400:
+            return dict(cached, ok=True)
+        try:
+            u = "https://itunes.apple.com/lookup?" + urlencode({"id": cid, "country": "IN", "entity": "song", "limit": 60})
+            with urlopen(Request(u, headers={"User-Agent": "PhoneBoxLite/1.0"}), timeout=5) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            col_meta = {}
+            tracks = []
+            for r in (payload.get("results") or []):
+                wtype = r.get("wrapperType")
+                if wtype == "collection":
+                    col_meta = r
+                elif wtype == "track" and r.get("kind") == "song":
+                    turl = str(r.get("trackViewUrl") or col_meta.get("collectionViewUrl") or "")
+                    if not _valid_apple_music_url(turl):
+                        continue
+                    tracks.append({
+                        "trackId": str(r.get("trackId") or ""),
+                        "number": int(r.get("trackNumber") or (len(tracks) + 1)),
+                        "title": str(r.get("trackName") or "Untitled")[:140],
+                        "artist": str(r.get("artistName") or col_meta.get("artistName") or "")[:80],
+                        "durationSec": max(0, int(round(float(r.get("trackTimeMillis") or 0) / 1000.0))),
+                        "appleUrl": turl,
+                    })
+            album_url = str(col_meta.get("collectionViewUrl") or (tracks[0]["appleUrl"].split("?")[0] if tracks else ""))
+            entry = {
+                "collectionId": cid,
+                "title": str(col_meta.get("collectionName") or "Album")[:120],
+                "artist": str(col_meta.get("artistName") or "")[:80],
+                "year": str(col_meta.get("releaseDate") or "")[:4],
+                "genre": str(col_meta.get("primaryGenreName") or "")[:40],
+                "artworkPath": _wrap_apple_art_path(col_meta.get("artworkUrl100")),
+                "appleUrl": album_url if _valid_apple_music_url(album_url) else "",
+                "tracks": tracks,
+                "fetchedAt": now_sec,
+            }
+            if len(albums_map) >= 64:
+                albums_map.clear()
+            albums_map[cid] = entry
+            self._save_apple_disk_cache(cache)
+            return dict(entry, ok=True)
+        except Exception:
+            if isinstance(cached, dict):
+                return dict(cached, ok=True)
+            return {"ok": False, "error": "Could not load album tracks."}
+
+    def search_apple_catalog(self, query):
+        q = str(query or "").strip()[:100]
+        if not q:
+            return {"items": []}
+        try:
+            u = "https://itunes.apple.com/search?" + urlencode({"term": q, "country": "IN", "media": "music", "entity": "album", "limit": 8})
+            with urlopen(Request(u, headers={"User-Agent": "PhoneBoxLite/1.0"}), timeout=4) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            items = []
+            seen_artists = set()
+            for r in (payload.get("results") or []):
+                aname = str(r.get("artistName") or "").strip()
+                cname = str(r.get("collectionName") or "").strip()
+                c_url = str(r.get("collectionViewUrl") or "")
+                cid = str(r.get("collectionId") or "")
+                if not aname or not _valid_apple_music_url(c_url):
+                    continue
+                items.append({
+                    "collectionId": cid,
+                    "artist": aname[:80],
+                    "title": cname[:120],
+                    "genre": str(r.get("primaryGenreName") or "")[:40],
+                    "artworkPath": _wrap_apple_art_path(r.get("artworkUrl100")),
+                    "appleUrl": c_url,
+                    "uniqueArtist": aname.lower() not in seen_artists,
+                })
+                seen_artists.add(aname.lower())
+            return {"items": items}
+        except Exception:
+            return {"items": []}
+
+    def get_apple_art_bytes(self, img_url):
+        u = str(img_url or "").strip()
+        if not re.match(r"^https://is\d*-ssl\.mzstatic\.com/[^\s<>\"']+\.(jpg|jpeg|png)$", u, re.I) or len(u) > 300:
+            return None
+        with self.apple_lock:
+            hit = self.apple_art_cache.get(u)
+            if hit:
+                return hit
+        try:
+            with urlopen(Request(u, headers={"User-Agent": "PhoneBoxLite/1.0"}), timeout=5) as resp:
+                data = resp.read(1600000)
+            if len(data) < 256 or len(data) > 1500000:
+                return None
+            ctype = "image/png" if data.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
+            etag = "apl-" + hashlib.sha256(data).hexdigest()[:12]
+            val = (data, ctype, etag)
+            with self.apple_lock:
+                if len(self.apple_art_cache) >= 64:
+                    self.apple_art_cache.clear()
+                self.apple_art_cache[u] = val
+            return val
+        except Exception:
+            return None
+
     def enrich_media(self, raw_media, strip_b64=True):
         media = dict(raw_media) if raw_media else {"available": False}
         art = media.pop("artwork", "") if strip_b64 else (media.get("artwork") or "")
@@ -830,7 +1285,7 @@ class DashboardServer(ThreadingHTTPServer):
         try:
             data = json.loads(self.settings_file.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
-                return {}
+                raise ValueError("settings must be a JSON object")
             # Preserve all legacy fields; migrate cleanly without touching disk unless saved.
             migrated = deep_merge(default_user_preferences(), data)
             if data.get("schemaVersion") != 2:
@@ -851,19 +1306,25 @@ class DashboardServer(ThreadingHTTPServer):
             temporary = self.settings_file.with_suffix(".tmp")
             temporary.write_text(json.dumps(merged), encoding="utf-8")
             os.replace(temporary, self.settings_file)
+            with self._file_cache_lock:
+                self._file_cache.pop(("settings", str(self.settings_file)), None)
+            self.bump_change()
             return merged
 
     def reset_appearance_settings(self):
         with self.settings_lock:
             current = self.load_settings()
             fresh = default_user_preferences()
-            for preserved in ("city", "photo", "customShortcuts", "favorites", "horoscope"):
+            for preserved in ("city", "photo", "customShortcuts", "favorites", "favoriteArtists", "horoscope"):
                 if preserved in current:
                     fresh[preserved] = current[preserved]
             self.photo_dir.mkdir(parents=True, exist_ok=True)
             temporary = self.settings_file.with_suffix(".tmp")
             temporary.write_text(json.dumps(fresh), encoding="utf-8")
             os.replace(temporary, self.settings_file)
+            with self._file_cache_lock:
+                self._file_cache.pop(("settings", str(self.settings_file)), None)
+            self.bump_change()
             return fresh
 
     def photo_options(self):
@@ -926,13 +1387,11 @@ class DashboardServer(ThreadingHTTPServer):
         cache_key = today_key + "|" + chosen
         with self.horoscope_lock:
             cached = self._read_horoscope_cache().get(cache_key)
-        if isinstance(cached, dict) and cached.get("horoscope"):
-            return dict(cached, signs=ZODIAC_SIGNS)
-        if chosen not in self.horoscope_fetching:
-            with self.horoscope_lock:
-                if cache_key not in self.horoscope_fetching:
-                    self.horoscope_fetching.add(cache_key)
-                    threading.Thread(target=self._bg_fetch_horoscope, args=(chosen, cache_key), daemon=True).start()
+            if isinstance(cached, dict) and cached.get("horoscope"):
+                return dict(cached, signs=ZODIAC_SIGNS)
+            if cache_key not in self.horoscope_fetching:
+                self.horoscope_fetching.add(cache_key)
+                threading.Thread(target=self._bg_fetch_horoscope, args=(chosen, cache_key), daemon=True).start()
         return dict(build_daily_horoscope_payload(chosen, date_key=today_key), signs=ZODIAC_SIGNS)
 
     def _bg_fetch_horoscope(self, chosen, cache_key):
@@ -968,83 +1427,565 @@ class DashboardServer(ThreadingHTTPServer):
             self._write_horoscope_cache(all_c)
         return dict(res, signs=ZODIAC_SIGNS)
 
-    def read_notes(self):
-        mtime = self._mtime_ns(self.notes_file)
-        cache_key = ("notes", str(self.notes_file))
-        with self._file_cache_lock:
-            hit = self._file_cache.get(cache_key)
-            if hit and hit[0] == mtime:
-                return hit[1]
-        with self.notes_lock:
+    def _revisions_path(self):
+        return self.photo_dir / "revisions.json"
+
+    def _idempotency_path(self):
+        return self.photo_dir / "idempotency.json"
+
+    def _devices_path(self):
+        return self.photo_dir / "devices.json"
+
+    def _journal_path(self):
+        return self.photo_dir / "doc_journal.json"
+
+    def _doc_store_sig(self):
+        return (
+            str(self.photo_dir),
+            str(self.notes_file),
+            str(self.focus_file),
+            str(self.productivity_file),
+        )
+
+    @staticmethod
+    def _atomic_write_json(path, obj, prefix="tmp"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.parent / ("%s.%s.tmp" % (prefix, secrets.token_hex(6)))
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(obj))
+                fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except OSError:
+                    pass
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def _recover_doc_journal_unlocked(self):
+        jp = self._journal_path()
+        if not jp.is_file():
+            return
+        try:
+            j = json.loads(jp.read_text(encoding="utf-8"))
+            if isinstance(j, dict):
+                if j.get("docPath") and j.get("docPayload") is not None:
+                    self._atomic_write_json(Path(j["docPath"]), j["docPayload"], prefix="rec_doc")
+                if j.get("revsPath") and isinstance(j.get("revisions"), dict):
+                    self._atomic_write_json(Path(j["revsPath"]), j["revisions"], prefix="rec_rev")
+                if j.get("idemPath") and isinstance(j.get("idempotency"), dict):
+                    self._atomic_write_json(Path(j["idemPath"]), j["idempotency"], prefix="rec_idem")
+        except (OSError, ValueError, TypeError):
+            pass
+        finally:
             try:
-                data = json.loads(self.notes_file.read_text(encoding="utf-8"))
-                val = str(data.get("text", ""))[:2000]
-            except (OSError, ValueError, AttributeError):
-                val = ""
-        with self._file_cache_lock:
-            self._file_cache[cache_key] = (mtime, val)
+                jp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def _read_revisions_unlocked(self):
+        defaults = {"notes": 0, "productivity": 0, "focus": 0}
+        try:
+            data = json.loads(self._revisions_path().read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                for k in defaults:
+                    if type(data.get(k)) is int and data[k] >= 0:
+                        defaults[k] = data[k]
+        except (OSError, ValueError):
+            pass
+        return defaults
+
+    def _read_idempotency_unlocked(self):
+        try:
+            data = json.loads(self._idempotency_path().read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _read_notes_disk_unlocked(self):
+        try:
+            data = json.loads(self.notes_file.read_text(encoding="utf-8"))
+            return str(data.get("text", ""))[:2000]
+        except (OSError, ValueError, AttributeError):
+            return ""
+
+    def _read_focus_disk_unlocked(self):
+        try:
+            val = json.loads(self.focus_file.read_text(encoding="utf-8"))
+            if isinstance(val, dict) and all(type(val.get(k)) is int for k in ("duration", "left", "end", "updated")):
+                return {k: val[k] for k in ("duration", "left", "end", "updated")}
+            return val if isinstance(val, dict) else None
+        except (OSError, ValueError):
+            return None
+
+    def _read_productivity_disk_unlocked(self):
+        try:
+            data = json.loads(self.productivity_file.read_text(encoding="utf-8"))
+            todos = data.get("todos") if isinstance(data.get("todos"), list) else []
+            reminders = data.get("reminders") if isinstance(data.get("reminders"), list) else []
+            return {"todos": todos[:60], "reminders": reminders[:40]}
+        except (OSError, ValueError, AttributeError):
+            return {"todos": [], "reminders": []}
+
+    def _load_doc_store_unlocked(self):
+        sig = self._doc_store_sig()
+        if self._doc_cache is not None and self._doc_cache_sig == sig:
+            return self._doc_cache
+        self._recover_doc_journal_unlocked()
+        self._doc_cache = {
+            "notes": self._read_notes_disk_unlocked(),
+            "focus": self._read_focus_disk_unlocked(),
+            "productivity": self._read_productivity_disk_unlocked(),
+            "revisions": self._read_revisions_unlocked(),
+            "idempotency": self._read_idempotency_unlocked(),
+        }
+        self._doc_cache_sig = sig
+        return self._doc_cache
+
+    def _commit_doc_tx_unlocked(self, target_file, doc_disk_obj, revs, idem=None):
+        jp = self._journal_path()
+        journal = {
+            "docPath": str(target_file),
+            "docPayload": doc_disk_obj,
+            "revsPath": str(self._revisions_path()),
+            "revisions": revs,
+        }
+        if idem is not None:
+            journal["idemPath"] = str(self._idempotency_path())
+            journal["idempotency"] = idem
+        self._atomic_write_json(jp, journal, prefix="jnl")
+        self._atomic_write_json(target_file, doc_disk_obj, prefix="doc")
+        self._atomic_write_json(self._revisions_path(), revs, prefix="rev")
+        if idem is not None:
+            self._atomic_write_json(self._idempotency_path(), idem, prefix="idem")
+        try:
+            jp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def get_revisions(self):
+        with self.doc_lock:
+            store = self._load_doc_store_unlocked()
+            return dict(store["revisions"])
+
+    @staticmethod
+    def _normalize_productivity_payload(payload):
+        p = payload if isinstance(payload, dict) else {}
+        todos = [
+            {"id": str(t.get("id", ""))[:32], "text": str(t.get("text", ""))[:200], "done": bool(t.get("done"))}
+            for t in (p.get("todos") or [])[:60] if isinstance(t, dict) and str(t.get("text", "")).strip()
+        ]
+        reminders = [
+            {"id": str(r.get("id", ""))[:32], "text": str(r.get("text", ""))[:200], "time": str(r.get("time", ""))[:16]}
+            for r in (p.get("reminders") or [])[:40] if isinstance(r, dict) and str(r.get("text", "")).strip()
+        ]
+        return {"todos": todos, "reminders": reminders}
+
+    @staticmethod
+    def _normalize_focus_payload(payload):
+        keys = ("duration", "left", "end", "updated")
+        if not isinstance(payload, dict) or any(type(payload.get(k)) is not int for k in keys):
+            raise ValueError("Invalid focus payload")
+        val = {k: payload[k] for k in keys}
+        if not (0 < val["duration"] <= 86400 and 0 <= val["left"] <= val["duration"]
+                and 0 <= val["end"] <= 4102444800000 and 0 <= val["updated"] <= 4102444800000):
+            raise ValueError("Focus payload out of bounds")
         return val
 
+    def apply_mutation(self, document, payload, mutation_id=None, base_revision=None, client_id=None):
+        """Unified atomic, revision-aware, idempotent mutation handler for all transports & desktop writes."""
+        if document not in ("notes", "productivity", "focus"):
+            raise ValueError("Unknown document")
+        mid = str(mutation_id or "").strip()[:64]
+        cscope = re.sub(r"[^a-zA-Z0-9._:-]", "", str(client_id or "").strip())[:64] or "legacy"
+
+        if base_revision is not None:
+            if type(base_revision) is not int or base_revision < 0:
+                raise ValueError("Invalid baseRevision")
+
+        if document == "notes":
+            if not isinstance(payload, dict) or not isinstance(payload.get("text", ""), str):
+                raise ValueError("Invalid note payload")
+            norm_text = str(payload.get("text", ""))[:2000]
+            op_obj = {"text": norm_text}
+        elif document == "productivity":
+            norm_prod = self._normalize_productivity_payload(payload)
+            op_obj = norm_prod
+        else:
+            norm_focus = self._normalize_focus_payload(payload)
+            op_obj = {"duration": norm_focus["duration"], "left": norm_focus["left"], "end": norm_focus["end"]}
+
+        op_hash = hashlib.sha256(json.dumps(op_obj, sort_keys=True).encode("utf-8")).hexdigest()[:32]
+        should_bump = False
+        result = None
+
+        with self.doc_lock:
+            store = self._load_doc_store_unlocked()
+            revs = store["revisions"]
+            idem = store["idempotency"]
+            cur_rev = revs.get(document, 0)
+
+            if document == "notes":
+                cur_doc = {"text": store["notes"]}
+            elif document == "productivity":
+                cur_doc = json.loads(json.dumps(store["productivity"]))
+            else:
+                cur_doc = json.loads(json.dumps(store["focus"])) if store["focus"] is not None else None
+
+            if mid:
+                scoped_key = "%s|%s|%s" % (document, cscope, mid)
+                hit = idem.get(scoped_key)
+                if not isinstance(hit, dict) and isinstance(idem.get(mid), dict):
+                    hit = idem.get(mid)
+                if isinstance(hit, dict):
+                    if hit.get("document") != document:
+                        return {"ok": False, "conflict": False, "document": document, "mutationId": mid,
+                                "error": "mutationId bound to another document", "revision": cur_rev}
+                    if hit.get("opHash") and hit.get("opHash") != op_hash:
+                        return {"ok": False, "conflict": False, "document": document, "mutationId": mid,
+                                "error": "mutationId reused with different operation payload", "revision": cur_rev}
+                    clean_hit = dict(hit, idempotent=True)
+                    clean_hit.pop("opHash", None)
+                    return clean_hit
+
+            if base_revision is not None and base_revision > cur_rev:
+                return {
+                    "ok": False, "conflict": True, "reason": "future_revision",
+                    "document": document, "mutationId": mid, "revision": cur_rev, "serverDocument": cur_doc,
+                }
+
+            if document == "notes":
+                differs = (norm_text != store["notes"])
+            elif document == "productivity":
+                differs = (norm_prod["todos"] != (cur_doc or {}).get("todos", [])
+                           or norm_prod["reminders"] != (cur_doc or {}).get("reminders", []))
+            else:
+                differs = (cur_doc is None) or any(norm_focus[k] != cur_doc.get(k) for k in ("duration", "left", "end"))
+
+            if base_revision is not None and base_revision < cur_rev and differs:
+                return {
+                    "ok": False, "conflict": True, "document": document,
+                    "mutationId": mid, "revision": cur_rev, "serverDocument": cur_doc,
+                }
+
+            if document == "focus" and base_revision is None and not mid and cur_doc is not None and cur_doc.get("updated", 0) > norm_focus["updated"]:
+                return {
+                    "ok": True, "conflict": False, "document": document, "mutationId": mid,
+                    "revision": cur_rev, "saved": cur_doc, "ts": int(time.time() * 1000),
+                }
+
+            if not differs:
+                new_rev = cur_rev
+                saved = cur_doc
+                if document == "focus" and norm_focus.get("updated", 0) > (cur_doc or {}).get("updated", 0):
+                    saved = dict(norm_focus)
+                    store["focus"] = dict(saved)
+                result = {
+                    "ok": True, "conflict": False, "document": document, "mutationId": mid,
+                    "revision": new_rev, "saved": saved, "ts": int(time.time() * 1000),
+                }
+                if mid:
+                    scoped_key = "%s|%s|%s" % (document, cscope, mid)
+                    idem[scoped_key] = dict(result, opHash=op_hash)
+                    if len(idem) > 128:
+                        keep = sorted(idem.keys(), key=lambda k: idem[k].get("ts", 0))[-96:]
+                        idem = {k: idem[k] for k in keep}
+                        store["idempotency"] = idem
+                    self._atomic_write_json(self._idempotency_path(), idem, prefix="idem")
+                return result
+
+            now_ms = int(time.time() * 1000)
+            new_rev = cur_rev + 1
+            revs[document] = new_rev
+
+            if document == "notes":
+                target_file = self.notes_file
+                disk_obj = {"text": norm_text, "at": now_ms}
+                store["notes"] = norm_text
+                saved = {"text": norm_text}
+            elif document == "productivity":
+                target_file = self.productivity_file
+                disk_obj = {"todos": norm_prod["todos"], "reminders": norm_prod["reminders"], "at": now_ms}
+                store["productivity"] = json.loads(json.dumps(norm_prod))
+                saved = json.loads(json.dumps(disk_obj))
+            else:
+                target_file = self.focus_file
+                eff_updated = norm_focus["updated"]
+                if base_revision is not None and cur_doc is not None and eff_updated <= cur_doc.get("updated", 0):
+                    eff_updated = cur_doc["updated"] + 1
+                disk_obj = {
+                    "duration": norm_focus["duration"],
+                    "left": norm_focus["left"],
+                    "end": norm_focus["end"],
+                    "updated": eff_updated,
+                }
+                store["focus"] = dict(disk_obj)
+                saved = dict(disk_obj)
+
+            result = {
+                "ok": True, "conflict": False, "document": document, "mutationId": mid,
+                "revision": new_rev, "saved": saved, "ts": now_ms,
+            }
+            idem_to_write = None
+            if mid:
+                scoped_key = "%s|%s|%s" % (document, cscope, mid)
+                idem[scoped_key] = dict(result, opHash=op_hash)
+                if len(idem) > 128:
+                    keep = sorted(idem.keys(), key=lambda k: idem[k].get("ts", 0))[-96:]
+                    idem = {k: idem[k] for k in keep}
+                    store["idempotency"] = idem
+                idem_to_write = idem
+
+            self._commit_doc_tx_unlocked(target_file, disk_obj, dict(revs), idem_to_write)
+            should_bump = True
+
+        if should_bump:
+            self.bump_change()
+        return result
+
+    def _read_devices_unlocked(self):
+        dp = str(self._devices_path())
+        if self._devices_cache is not None and self._devices_cache_path == dp:
+            return self._devices_cache
+        try:
+            data = json.loads(self._devices_path().read_text(encoding="utf-8"))
+            devs = data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            devs = {}
+        self._devices_cache = devs
+        self._devices_cache_path = dp
+        return devs
+
+    def _write_devices_unlocked(self, devs):
+        self._devices_cache = devs
+        self._devices_cache_path = str(self._devices_path())
+        self._atomic_write_json(self._devices_path(), devs, prefix="dev")
+
+    def issue_device_key(self, device_id=None, device_name=None):
+        did = re.sub(r"[^a-zA-Z0-9._:-]", "", str(device_id or "").strip())[:64]
+        if not did or len(did) < 4:
+            return {"key": self.token, "deviceId": None}
+        dname = str(device_name or "PhoneBox Tablet").strip()[:64]
+        with self.device_lock:
+            devs = self._read_devices_unlocked()
+            now_ms = int(time.time() * 1000)
+            rec = devs.get(did) or {}
+            key = rec.get("key")
+            prev_gen = int(rec.get("credGen") or 0)
+            if not isinstance(key, str) or len(key) != 64 or rec.get("revoked"):
+                key = secrets.token_hex(32)
+            cred_gen = prev_gen + 1 if (prev_gen == 0 or rec.get("revoked")) else prev_gen
+            devs[did] = {
+                "deviceId": did,
+                "name": dname,
+                "key": key,
+                "createdAt": rec.get("createdAt") or now_ms,
+                "lastSeenAt": now_ms,
+                "revoked": False,
+                "credGen": cred_gen,
+            }
+            self._write_devices_unlocked(devs)
+            return {"key": key, "deviceId": did, "credGen": cred_gen}
+
+    def authenticate_request(self, supplied_key, device_id=None):
+        """Return (ok, auth_kind, canon_device_id, cred_gen). Enforces strict key<->deviceId binding."""
+        if not isinstance(supplied_key, str) or len(supplied_key) != 64:
+            return False, None, None, 0
+        did = re.sub(r"[^a-zA-Z0-9._:-]", "", str(device_id or "").strip())[:64]
+        sup_b = supplied_key.encode("utf-8")
+        with self.device_lock:
+            devs = self._read_devices_unlocked()
+            if did and did in devs:
+                rec = devs[did]
+                if not isinstance(rec, dict) or rec.get("revoked"):
+                    return False, None, None, 0
+                dk = rec.get("key", "")
+                if isinstance(dk, str) and len(dk) == 64 and hmac.compare_digest(sup_b, dk.encode("utf-8")):
+                    now_m = time.monotonic()
+                    now_ms = int(time.time() * 1000)
+                    rec["lastSeenAt"] = now_ms
+                    if now_m - self._last_seen_persist_at.get(did, 0.0) >= 60.0:
+                        self._last_seen_persist_at[did] = now_m
+                        self._write_devices_unlocked(devs)
+                    return True, "device", did, int(rec.get("credGen") or 1)
+                return False, None, None, 0
+
+            matched_enrolled = False
+            for rec in devs.values():
+                if not isinstance(rec, dict):
+                    continue
+                dk = rec.get("key", "")
+                if isinstance(dk, str) and len(dk) == 64 and hmac.compare_digest(sup_b, dk.encode("utf-8")):
+                    matched_enrolled = True
+            if matched_enrolled:
+                return False, None, None, 0
+
+            if hmac.compare_digest(sup_b, self.token.encode("utf-8")):
+                return True, "master", did, self._master_cred_gen
+        return False, None, None, 0
+
+    def is_session_active(self, client_meta):
+        if not isinstance(client_meta, dict):
+            return False
+        kind = client_meta.get("authKind")
+        did = client_meta.get("deviceId") or ""
+        cgen = int(client_meta.get("credGen") or 0)
+        with self.device_lock:
+            if kind == "master":
+                return cgen == self._master_cred_gen
+            if kind == "device":
+                devs = self._read_devices_unlocked()
+                rec = devs.get(did)
+                if not isinstance(rec, dict) or rec.get("revoked"):
+                    return False
+                return int(rec.get("credGen") or 1) == cgen
+        return False
+
+    def validate_key(self, supplied_key, device_id=None):
+        ok, _, _, _ = self.authenticate_request(supplied_key, device_id=device_id)
+        return ok
+
+    def _check_replay_and_freshness(self, scope, ts_str, nonce, channel="http"):
+        try:
+            ts_ms = int(ts_str)
+            now_ms = int(time.time() * 1000)
+            if abs(now_ms - ts_ms) > 300000:
+                return False
+        except (ValueError, TypeError):
+            return False
+        if not isinstance(nonce, str) or len(nonce) < 8 or len(nonce) > 64:
+            return False
+        clean_nonce = re.sub(r"[^a-zA-Z0-9._-]", "", nonce)
+        if len(clean_nonce) != len(nonce):
+            return False
+        key = "%s|%s|%s" % (channel, scope or "master", clean_nonce)
+        now_m = time.monotonic()
+        with self.nonce_lock:
+            if len(self.recent_nonces) > 1024:
+                self.recent_nonces = {k: v for k, v in self.recent_nonces.items() if now_m - v < 300.0}
+                if len(self.recent_nonces) > 4096:
+                    newest = sorted(self.recent_nonces.items(), key=lambda kv: kv[1], reverse=True)[:2048]
+                    self.recent_nonces = dict(newest)
+            prev = self.recent_nonces.get(key)
+            if prev is not None and (now_m - prev) < 300.0:
+                return False
+            self.recent_nonces[key] = now_m
+        return True
+
+    def verify_http_signature(self, key, method, path, ts_str, nonce, sig_hex, body=b"", device_id="", require_sig=False):
+        if not sig_hex:
+            return not require_sig
+        if not isinstance(sig_hex, str) or len(sig_hex) != 64:
+            return False
+        if not self._check_replay_and_freshness(device_id or "master", ts_str, nonce, channel="http"):
+            return False
+        body_hash = hashlib.sha256(body or b"").hexdigest()
+        canonical = "v1|%s|%s|%s|%s|%s" % (method.upper(), path, ts_str, nonce, body_hash)
+        expected = hmac.new(key.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected.encode("ascii"), sig_hex.lower().encode("ascii"))
+
+    def verify_tcp_proof(self, key, device_id, ts_str, nonce, proof_hex, require_proof=False):
+        if not proof_hex:
+            return not require_proof
+        if not isinstance(proof_hex, str) or len(proof_hex) != 64:
+            return False
+        if not self._check_replay_and_freshness(device_id or "master", ts_str, nonce, channel="tcp"):
+            return False
+        canonical = "tcp-v1|%s|%s|%s" % (device_id or "", ts_str, nonce)
+        expected = hmac.new(key.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected.encode("ascii"), proof_hex.lower().encode("ascii"))
+
+    def list_devices_redacted(self):
+        with self.device_lock:
+            devs = self._read_devices_unlocked()
+            snapshot = list(devs.items())
+        out = []
+        for did, rec in snapshot:
+            if not isinstance(rec, dict):
+                continue
+            k = str(rec.get("key", ""))
+            out.append({
+                "deviceId": did,
+                "name": rec.get("name", did),
+                "keyHint": ("..." + k[-4:]) if len(k) >= 4 else "",
+                "createdAt": rec.get("createdAt", 0),
+                "lastSeenAt": rec.get("lastSeenAt", 0),
+                "revoked": bool(rec.get("revoked")),
+            })
+        return out
+
+    def revoke_device(self, device_id):
+        did = re.sub(r"[^a-zA-Z0-9._:-]", "", str(device_id or "").strip())[:64]
+        with self.device_lock:
+            devs = self._read_devices_unlocked()
+            if did not in devs:
+                return False
+            devs[did]["revoked"] = True
+            devs[did]["credGen"] = int(devs[did].get("credGen") or 1) + 1
+            self._write_devices_unlocked(devs)
+        if self.native_bridge and hasattr(self.native_bridge, "invalidate_device"):
+            self.native_bridge.invalidate_device(did)
+        return True
+
+    def rotate_keys(self, device_id=None):
+        did = re.sub(r"[^a-zA-Z0-9._:-]", "", str(device_id or "").strip())[:64]
+        with self.device_lock:
+            if did:
+                devs = self._read_devices_unlocked()
+                if did not in devs:
+                    return None
+                new_key = secrets.token_hex(32)
+                devs[did]["key"] = new_key
+                devs[did]["revoked"] = False
+                devs[did]["credGen"] = int(devs[did].get("credGen") or 1) + 1
+                self._write_devices_unlocked(devs)
+                res = {"deviceId": did, "keyHint": "..." + new_key[-4:]}
+            else:
+                self.token = secrets.token_hex(32)
+                self._master_cred_gen += 1
+                try:
+                    if self.connection_file.parent.exists():
+                        self._atomic_write_json(self.connection_file, {"key": self.token}, prefix="conn")
+                except OSError:
+                    pass
+                res = {"masterRotated": True, "keyHint": "..." + self.token[-4:]}
+        if self.native_bridge:
+            if did and hasattr(self.native_bridge, "invalidate_device"):
+                self.native_bridge.invalidate_device(did)
+            elif not did and hasattr(self.native_bridge, "invalidate_all"):
+                self.native_bridge.invalidate_all()
+        if not did:
+            self.release_renderer()
+        return res
+
+    def read_notes(self):
+        with self.doc_lock:
+            store = self._load_doc_store_unlocked()
+            return store["notes"]
+
     def write_notes(self, text):
-        with self.notes_lock:
-            self.photo_dir.mkdir(parents=True, exist_ok=True)
-            tmp = self.photo_dir / ("notes." + secrets.token_hex(6) + ".tmp")
-            try:
-                tmp.write_text(json.dumps({"text": text[:2000], "at": int(time.time() * 1000)}), encoding="utf-8")
-                os.replace(tmp, self.notes_file)
-            finally:
-                tmp.unlink(missing_ok=True)
+        res = self.apply_mutation("notes", {"text": str(text)[:2000]}, client_id="legacy")
+        return res.get("saved", {}).get("text", "")
 
     def read_focus(self):
-        with self.focus_lock:
-            try:
-                return json.loads(self.focus_file.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                return None
+        with self.doc_lock:
+            store = self._load_doc_store_unlocked()
+            f = store["focus"]
+            return json.loads(json.dumps(f)) if f is not None else None
 
     def write_focus(self, value):
-        with self.focus_lock:
-            try:
-                current = json.loads(self.focus_file.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                current = None
-            if current and current.get("updated", 0) > value["updated"]:
-                return current
-            self.photo_dir.mkdir(parents=True, exist_ok=True)
-            temporary = self.focus_file.with_suffix(".tmp")
-            temporary.write_text(json.dumps(value), encoding="utf-8")
-            os.replace(temporary, self.focus_file)
-            return value
+        res = self.apply_mutation("focus", value, client_id="legacy")
+        return res.get("saved")
 
     def read_productivity(self):
-        with self.productivity_lock:
-            try:
-                data = json.loads(self.productivity_file.read_text(encoding="utf-8"))
-                todos = data.get("todos") if isinstance(data.get("todos"), list) else []
-                reminders = data.get("reminders") if isinstance(data.get("reminders"), list) else []
-                return {"todos": todos[:60], "reminders": reminders[:40]}
-            except (OSError, ValueError, AttributeError):
-                return {"todos": [], "reminders": []}
+        with self.doc_lock:
+            store = self._load_doc_store_unlocked()
+            return json.loads(json.dumps(store["productivity"]))
 
     def write_productivity(self, payload):
-        with self.productivity_lock:
-            self.photo_dir.mkdir(parents=True, exist_ok=True)
-            todos = [
-                {"id": str(t.get("id", ""))[:32], "text": str(t.get("text", ""))[:200], "done": bool(t.get("done"))}
-                for t in (payload.get("todos") or [])[:60] if isinstance(t, dict) and str(t.get("text", "")).strip()
-            ]
-            reminders = [
-                {"id": str(r.get("id", ""))[:32], "text": str(r.get("text", ""))[:200], "time": str(r.get("time", ""))[:16]}
-                for r in (payload.get("reminders") or [])[:40] if isinstance(r, dict) and str(r.get("text", "")).strip()
-            ]
-            cleaned = {"todos": todos, "reminders": reminders, "at": int(time.time() * 1000)}
-            tmp = self.photo_dir / ("prod." + secrets.token_hex(6) + ".tmp")
-            try:
-                tmp.write_text(json.dumps(cleaned), encoding="utf-8")
-                os.replace(tmp, self.productivity_file)
-            finally:
-                tmp.unlink(missing_ok=True)
-            return cleaned
+        res = self.apply_mutation("productivity", payload, client_id="legacy")
+        return res.get("saved")
 
     def list_album(self):
         if not self.album_dir.is_dir():
@@ -1065,8 +2006,8 @@ class DashboardServer(ThreadingHTTPServer):
     def sample(self):
         while not self.stop_sampling.is_set():
             now = time.monotonic()
-            has_stream = bool(self.native_bridge and self.native_bridge.active_count() > 0)
-            active = has_stream or (now - self.last_client_at < 20.0)
+            demand = self.reconcile_media_demand()
+            active = demand["active"]
             # Release idle desktop renderer if no frames requested for 60s
             if self.last_frame_req and now - self.last_frame_req > 60.0:
                 self.last_frame_req = 0.0
@@ -1079,19 +2020,17 @@ class DashboardServer(ThreadingHTTPServer):
                 except Exception:
                     with self.state_lock:
                         self.state = None
-            if not active:
-                self.stop_sampling.wait(4.0)
-            elif self.client_perf == "eco" and self.client_screen not in ("home", "modular", "stats", "diagnostics"):
-                self.stop_sampling.wait(8.0)
-            elif self.client_screen in ("home", "modular", "stats", "diagnostics") or self.renderer is not None:
-                self.stop_sampling.wait(1.5)
-            else:
-                self.stop_sampling.wait(4.0)
+            self.stop_sampling.wait(demand["interval"])
 
     def server_close(self):
         self.stop_sampling.set()
         if self.native_bridge:
             self.native_bridge.close()
+        closing = None
+        with self.renderer_lock:
+            closing = self._closing_thread
+        if closing and closing.is_alive():
+            closing.join(timeout=5.5)
         if self.renderer:
             self.renderer.close()
         if self.media:
@@ -1155,10 +2094,17 @@ class Handler(BaseHTTPRequestHandler):
         try:
             client = ipaddress.ip_address(self.client_address[0])
             host = self.headers.get("Host", "")
+            if "@" in host or "/" in host or "\\" in host:
+                raise ValueError("Invalid Host")
             parsed = urlsplit("http://" + host)
-            if parsed.hostname not in self.server.allowed_hosts:
-                self.server.allowed_hosts.update(local_addresses())
-            valid_host = parsed.hostname in self.server.allowed_hosts and (parsed.port or 80) == self.server.server_port
+            with self.server.hosts_lock:
+                known_host = parsed.hostname in self.server.allowed_hosts
+            if not known_host:
+                fresh_addrs = local_addresses()
+                with self.server.hosts_lock:
+                    self.server.allowed_hosts.update(fresh_addrs)
+                    known_host = parsed.hostname in self.server.allowed_hosts
+            valid_host = known_host and (parsed.port or 80) == self.server.server_port
         except ValueError:
             valid_host = False
             client = None
@@ -1172,22 +2118,66 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def has_key(self):
-        return hmac.compare_digest(self.headers.get("X-PhoneBox-Key", "").encode("utf-8"),
-                                   self.server.token.encode("utf-8"))
+        supplied = self.headers.get("X-PhoneBox-Key", "")
+        device_id = self.headers.get("X-PhoneBox-Device", "")
+        ok, auth_kind, canon_did, _ = self.server.authenticate_request(supplied, device_id=device_id)
+        if not ok:
+            return False
+        split_u = urlsplit(self.path)
+        path_with_query = (split_u.path or "/") + ("?" + split_u.query if split_u.query else "")
+        sig = self.headers.get("X-PhoneBox-Sig", "")
+        body = getattr(self, "_cached_body", b"")
+        if not self.server.verify_http_signature(
+            supplied, self.command, path_with_query,
+            self.headers.get("X-PhoneBox-Ts", ""), self.headers.get("X-PhoneBox-Nonce", ""),
+            sig, body, device_id=canon_did or "", require_sig=(auth_kind == "device"),
+        ):
+            return False
+        self._auth_client_id = ("dev:" + canon_did) if canon_did else ("master:" + self.client_address[0])
+        return True
+
+    def _has_client_auth_headers(self):
+        return any(
+            h in self.headers
+            for h in ("X-PhoneBox-Key", "X-PhoneBox-Sig", "X-PhoneBox-Device", "X-PhoneBox-Ts", "X-PhoneBox-Nonce")
+        )
+
+    def has_key_or_local(self):
+        # USB-forwarded connections originate from 127.0.0.1 too; if client credentials/sig headers are present, validate them!
+        if self._has_client_auth_headers():
+            return self.has_key()
+        if ipaddress.ip_address(self.client_address[0]).is_loopback:
+            self._auth_client_id = "local:" + self.client_address[0]
+            return True
+        return False
+
+    def has_media_or_local(self):
+        if self._has_client_auth_headers():
+            return self.has_key()
+        return ipaddress.ip_address(self.client_address[0]).is_loopback or self.screen_cookie()
 
     def screen_cookie(self):
         try:
             cookies = SimpleCookie()
             cookies.load(self.headers.get("Cookie", ""))
             given = cookies["pbl-screen"].value if "pbl-screen" in cookies else ""
+            if ":" in given:
+                did, dkey = given.split(":", 1)
+                ok, _, _, _ = self.server.authenticate_request(dkey, device_id=did)
+                return bool(ok)
             return hmac.compare_digest(given.encode("utf-8"), self.server.token.encode("utf-8"))
         except Exception:
             return False
 
-    def cookie_header(self):
-        return {"Set-Cookie": "pbl-screen=" + self.server.token + "; Path=/; HttpOnly; SameSite=Strict"}
+    def cookie_header(self, device_id=None, issued_key=None):
+        if device_id and issued_key:
+            val = "%s:%s" % (device_id, issued_key)
+        else:
+            val = self.server.token
+        return {"Set-Cookie": "pbl-screen=" + val + "; Path=/; HttpOnly; SameSite=Strict"}
 
     def do_HEAD(self):
+        self._cached_body = b""
         self._head_only = True
         try:
             self._serve_get()
@@ -1195,6 +2185,7 @@ class Handler(BaseHTTPRequestHandler):
             self._head_only = False
 
     def do_GET(self):
+        self._cached_body = b""
         self._head_only = False
         self._serve_get()
 
@@ -1202,8 +2193,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.valid_request():
             return
         path = urlsplit(self.path).path
-        if path in ("/wallpaper/background", "/wallpaper/foreground"):
-            if not (ipaddress.ip_address(self.client_address[0]).is_loopback or self.screen_cookie() or self.has_key()):
+        if path in ("/wallpaper/background", "/wallpaper/foreground", "/photo/background", "/photo/foreground"):
+            if not self.has_media_or_local():
                 self.reply(403, {"error": "Pair the display first."})
                 return
             picture = self.server.photo_dir / ("photo-" + path.rsplit("/", 1)[1])
@@ -1219,7 +2210,7 @@ class Handler(BaseHTTPRequestHandler):
             if not re.match(r"^[a-f0-9]{16}\.(jpg|png)$", name):
                 self.reply(404, {"error": "Not found"})
                 return
-            if not (ipaddress.ip_address(self.client_address[0]).is_loopback or self.screen_cookie() or self.has_key()):
+            if not self.has_media_or_local():
                 self.reply(401, {"error": "Pair the display first."})
                 return
             target = self.server.album_dir / name
@@ -1230,19 +2221,60 @@ class Handler(BaseHTTPRequestHandler):
                 ctype = "image/png" if name.endswith(".png") else "image/jpeg"
                 self.reply_cached(data, ctype, name, cache="public, max-age=31536000, immutable")
             return
+        if path == "/api/apple/art":
+            if not self.has_media_or_local():
+                self.reply(401, {"error": "Pair the display first."})
+                return
+            qs = parse_qs(urlsplit(self.path).query)
+            img_u = unquote((qs.get("u") or [""])[0])
+            art_res = self.server.get_apple_art_bytes(img_u)
+            if art_res:
+                self.reply_cached(art_res[0], art_res[1], art_res[2])
+            else:
+                self.reply(404, {"error": "Artwork unavailable"})
+            return
+        if path == "/api/apple/library":
+            if not self.has_key_or_local():
+                self.reply(401, {"error": "Pair the display first."})
+                return
+            qs = parse_qs(urlsplit(self.path).query)
+            force = (qs.get("refresh") or ["0"])[0] == "1"
+            self.reply(200, self.server.get_apple_library(force=force))
+            return
+        if path == "/api/apple/album":
+            if not self.has_key_or_local():
+                self.reply(401, {"error": "Pair the display first."})
+                return
+            qs = parse_qs(urlsplit(self.path).query)
+            cid = (qs.get("id") or [""])[0]
+            force = (qs.get("refresh") or ["0"])[0] == "1"
+            res = self.server.get_apple_album_tracks(cid, force=force)
+            self.reply(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/apple/search":
+            if not self.has_key_or_local():
+                self.reply(401, {"error": "Pair the display first."})
+                return
+            qs = parse_qs(urlsplit(self.path).query)
+            q_str = (qs.get("q") or [""])[0]
+            self.reply(200, self.server.search_apple_catalog(q_str))
+            return
         if path == "/api/media/art":
-            if not (ipaddress.ip_address(self.client_address[0]).is_loopback or self.screen_cookie() or self.has_key()):
+            if not self.has_media_or_local():
                 self.reply(401, {"error": "Pair the display first."})
                 return
             media = self.server.media.snapshot() if self.server.media else {}
             art = media.get("artwork") or ""
             if isinstance(art, str) and art.startswith("data:image/"):
-                head, b64 = art.split(",", 1)
-                ctype = "image/png" if "png" in head else "image/jpeg"
-                raw = base64.b64decode(b64)
-                etag = hashlib.sha256(raw).hexdigest()[:16]
-                self.reply_cached(raw, ctype, etag)
-                return
+                try:
+                    head, b64 = art.split(",", 1)
+                    ctype = "image/png" if "png" in head else "image/jpeg"
+                    raw = base64.b64decode(b64, validate=True)
+                    etag = hashlib.sha256(raw).hexdigest()[:16]
+                    self.reply_cached(raw, ctype, etag)
+                    return
+                except (ValueError, TypeError):
+                    pass
             fb = self.server.get_fallback_art_cached(media.get("title", ""), media.get("artist", ""), media.get("album", ""), trigger_fetch=False)
             if fb:
                 self.reply_cached(fb[0], fb[1], fb[2])
@@ -1256,14 +2288,16 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/health":
                 self.reply(200, {"app": "phonebox-lite", "ready": bool(self.server.renderer and self.server.renderer.snapshot())})
                 return
-            if time.monotonic() > self.server.pin_expires:
-                self.server.pin = "%06d" % secrets.randbelow(1000000)
-                self.server.pin_expires = time.monotonic() + 15 * 60
+            with self.server.pair_lock:
+                if time.monotonic() > self.server.pin_expires:
+                    self.server.pin = "%06d" % secrets.randbelow(1000000)
+                    self.server.pin_expires = time.monotonic() + 15 * 60
+                cur_pin = self.server.pin
             addresses = local_addresses() or ["127.0.0.1"]
             address = "http://%s:%s/" % (addresses[0], self.server.server_port)
             page = (ROOT / "static" / "setup.html").read_text(encoding="utf-8")
             city = self.server.load_settings().get("city", "")
-            page = page.replace("{{ADDRESS}}", html.escape(address)).replace("{{PIN}}", self.server.pin).replace("{{CITY}}", html.escape(city))
+            page = page.replace("{{ADDRESS}}", html.escape(address)).replace("{{PIN}}", cur_pin).replace("{{CITY}}", html.escape(city))
             self.reply(200, page, "text/html; charset=utf-8")
             return
         if path == "/screen/frame.jpg":
@@ -1279,12 +2313,21 @@ class Handler(BaseHTTPRequestHandler):
             if not self.has_key():
                 self.reply(401, {"error": "Enter the pairing code shown on your computer."})
                 return
-            self.server.touch_client()
+            qs_s = urlsplit(self.path).query
+            st_screen = self.headers.get("X-PhoneBox-Screen", "")
+            for part in qs_s.split("&"):
+                if part.startswith("screen="):
+                    st_screen = part[7:]
+            st_screen = re.sub(r"[^a-z_]", "", st_screen)[:24]
+            self.server.touch_client(screen=st_screen or None)
+            self.server.reconcile_media_demand()
             with self.server.state_lock:
                 state = self.server.state
                 if state:
                     state = dict(state, ageMs=max(0, int(time.time() * 1000) - state["at"]))
-                    state["media"] = self.server.enrich_media(self.server.media.snapshot() if self.server.media else None, strip_b64=False)
+                    media_wanted = (not st_screen) or (st_screen in ("music", "artists", "home", "modular", "robot", "apps"))
+                    raw_st_m = (self.server.media.snapshot() if media_wanted else self.server.media.peek_passive()) if self.server.media else None
+                    state["media"] = self.server.enrich_media(raw_st_m, strip_b64=False)
                     state["focus"] = self.server.read_focus()
                     state["displayView"] = self.server.display_view
                     state["note"] = self.server.read_notes()
@@ -1302,10 +2345,25 @@ class Handler(BaseHTTPRequestHandler):
             if not self.has_key():
                 self.reply(401, {"error": "Enter the pairing code shown on your computer."})
                 return
-            self.server.touch_client()
+            query = urlsplit(self.path).query
+            params = {}
+            for item in query.split("&"):
+                if "=" in item:
+                    k, v = item.split("=", 1)
+                    params[k] = v
+            screen = re.sub(r"[^a-z_]", "", params.get("screen", "") or self.headers.get("X-PhoneBox-Screen", ""))[:24]
+            perf = re.sub(r"[^a-z]", "", params.get("perf", "") or self.headers.get("X-PhoneBox-Perf", ""))[:16]
+            dev_tag = self.headers.get("X-PhoneBox-Device", "") or self.client_address[0]
+            self.server.touch_client(screen=screen or None, perf=perf or None, client_id="http:" + dev_tag)
+            self.server.reconcile_media_demand()
             with self.server.state_lock:
                 state = dict(self.server.state) if self.server.state else {"host": socket.gethostname(), "at": int(time.time() * 1000)}
-            media = self.server.enrich_media(self.server.media.snapshot() if self.server.media else None, strip_b64=True)
+            media_facing = screen in ("music", "artists", "home", "modular", "robot", "apps")
+            if self.server.media:
+                raw_media = self.server.media.snapshot() if media_facing else self.server.media.peek_passive()
+            else:
+                raw_media = None
+            media = self.server.enrich_media(raw_media, strip_b64=True)
             state["ageMs"] = max(0, int(time.time() * 1000) - state.get("at", int(time.time() * 1000)))
             state["media"] = media
             state["weather"] = self.server.current_weather()
@@ -1314,6 +2372,7 @@ class Handler(BaseHTTPRequestHandler):
             state["note"] = self.server.read_notes()
             state["productivity"] = self.server.read_productivity()
             state["focus"] = self.server.read_focus()
+            state["revisions"] = self.server.get_revisions()
             state["displayView"] = self.server.display_view
             state["photoOptions"] = self.server.photo_options()
             state["settings"] = self.server.load_settings()
@@ -1324,25 +2383,27 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, state)
             return
         if path == "/api/wallpapers":
-            if not (self.has_key() or ipaddress.ip_address(self.client_address[0]).is_loopback):
+            if not self.has_key_or_local():
                 self.reply(401, {"error": "Pair the display first."})
                 return
             self.reply(200, {"items": WALLPAPER_CATALOG, "album": self.server.list_album()})
             return
         if path == "/api/settings":
-            if not (self.has_key() or ipaddress.ip_address(self.client_address[0]).is_loopback):
+            if not self.has_key_or_local():
                 self.reply(401, {"error": "Pair the display first."})
                 return
             self.reply(200, self.server.load_settings())
             return
         if path == "/api/productivity":
-            if not (self.has_key() or ipaddress.ip_address(self.client_address[0]).is_loopback):
+            if not self.has_key_or_local():
                 self.reply(401, {"error": "Pair the display first."})
                 return
-            self.reply(200, self.server.read_productivity())
+            prod = self.server.read_productivity()
+            prod["revision"] = self.server.get_revisions().get("productivity", 0)
+            self.reply(200, prod)
             return
         if path == "/api/migrate/export":
-            if not (self.has_key() or ipaddress.ip_address(self.client_address[0]).is_loopback):
+            if not self.has_key_or_local():
                 self.reply(401, {"error": "Pair the display first."})
                 return
             photo_meta = {
@@ -1355,6 +2416,7 @@ class Handler(BaseHTTPRequestHandler):
                 "host": socket.gethostname(),
                 "port": self.server.server_port,
                 "streamPort": self.server.native_bridge.stream_port if self.server.native_bridge else None,
+                "revisions": self.server.get_revisions(),
                 "settings": self.server.load_settings(),
                 "note": self.server.read_notes(),
                 "productivity": self.server.read_productivity(),
@@ -1367,12 +2429,13 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
         if path == "/api/diagnostics":
-            if not (self.has_key() or ipaddress.ip_address(self.client_address[0]).is_loopback):
+            if not self.has_key_or_local():
                 self.reply(401, {"error": "Pair the display first."})
                 return
             with self.server.state_lock:
                 st = dict(self.server.state) if self.server.state else {}
             self.reply(200, {
+                "apiVersion": 1,
                 "host": socket.gethostname(),
                 "port": self.server.server_port,
                 "streamPort": self.server.native_bridge.stream_port if self.server.native_bridge else None,
@@ -1381,17 +2444,53 @@ class Handler(BaseHTTPRequestHandler):
                 "mediaWorkerActive": bool(self.server.media and self.server.media.process and self.server.media.process.poll() is None),
                 "clientScreen": self.server.client_screen,
                 "clientPerf": self.server.client_perf,
+                "demand": self.server.effective_demand(),
                 "cpu": st.get("cpu"),
                 "memory": st.get("memory"),
                 "uptimeSec": st.get("uptimeSec"),
             })
+            return
+        if path == "/api/core/v1/capabilities":
+            if not self.has_key_or_local():
+                self.reply(401, {"error": "Pair the display first."})
+                return
+            self.reply(200, {
+                "apiVersion": 1,
+                "minAndroidApi": 17,
+                "transports": ["tcp-ndjson-v2", "http-json-v1", "usb-adb-v1"],
+                "features": ["delta-state", "offline-notes", "offline-productivity", "focus-deadline", "asset-cache", "acked-outbox-v1", "chunked-fetch-v1", "device-keys-v1"],
+                "resourcePolicy": {"renderer": "on-demand", "mediaWorker": "media-screens-only", "telemetry": "screen-aware"},
+            })
+            return
+        if path == "/api/core/v1/snapshot":
+            if not self.has_key_or_local():
+                self.reply(401, {"error": "Pair the display first."})
+                return
+            self.reply(200, {
+                "apiVersion": 1,
+                "changeSeq": self.server.get_change_seq(),
+                "revisions": self.server.get_revisions(),
+                "documents": {
+                    "notes": {"text": self.server.read_notes()},
+                    "productivity": self.server.read_productivity(),
+                    "focus": self.server.read_focus(),
+                },
+                "settings": self.server.load_settings(),
+                "offlineSafe": True,
+            })
+            return
+        if path == "/api/local/devices":
+            if not ipaddress.ip_address(self.client_address[0]).is_loopback:
+                self.reply(403, {"error": "Manage paired devices on the computer itself."})
+                return
+            self.reply(200, {"devices": self.server.list_devices_redacted()})
             return
         if path.startswith("/wallpapers/"):
             name = path[12:]
             if not re.match(r"^[a-z0-9-]+\.(jpg|png)$", name):
                 self.reply(404, {"error": "Not found"})
                 return
-            if not (ipaddress.ip_address(self.client_address[0]).is_loopback or self.screen_cookie() or self.has_key()):
+            if not self.has_media_or_local():
                 self.reply(401, {"error": "Pair the display first."})
                 return
             target = ROOT / "static" / "wallpapers" / name
@@ -1421,16 +2520,16 @@ class Handler(BaseHTTPRequestHandler):
             if not self.has_key():
                 self.reply(401, {"error": "Pair the display first."})
                 return
-            self.reply(200, {"focus": self.server.read_focus()})
+            self.reply(200, {"focus": self.server.read_focus(), "revision": self.server.get_revisions().get("focus", 0)})
             return
         if path == "/api/notes":
             if not self.has_key():
                 self.reply(401, {"error": "Enter the pairing code shown on your computer."})
                 return
-            self.reply(200, {"text": self.server.read_notes()})
+            self.reply(200, {"text": self.server.read_notes(), "revision": self.server.get_revisions().get("notes", 0)})
             return
         if path == "/api/album":
-            if not (self.has_key() or ipaddress.ip_address(self.client_address[0]).is_loopback):
+            if not self.has_key_or_local():
                 self.reply(401, {"error": "Pair the display first."})
                 return
             self.reply(200, {"items": self.server.list_album()})
@@ -1449,7 +2548,7 @@ class Handler(BaseHTTPRequestHandler):
             ))
             return
         if path == "/api/horoscope":
-            if not (self.has_key() or ipaddress.ip_address(self.client_address[0]).is_loopback):
+            if not self.has_key_or_local():
                 self.reply(401, {"error": "Pair the display first."})
                 return
             qs = urlsplit(self.path).query
@@ -1524,7 +2623,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(403, {"error": "Dashboard rendering runs on the desktop only."})
             return
         if path in ("/default-photo.svg", "/presets/photo-warm.jpg", "/presets/city-night.jpg", "/presets/sky-clouds.jpg", "/presets/liquid-bg.jpg"):
-            if not (ipaddress.ip_address(self.client_address[0]).is_loopback or self.screen_cookie() or self.has_key()):
+            if not self.has_media_or_local():
                 self.reply(403, {"error": "Pair the display first."})
                 return
             name, content_type = files[path]
@@ -1543,6 +2642,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, raw, content_type)
 
     def do_POST(self):
+        self._cached_body = b""
         if not self.valid_request():
             return
         if self.path in ("/api/local/photo/background", "/api/local/photo/foreground"):
@@ -1560,6 +2660,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path.endswith("clear-background"):
                     (self.server.photo_dir / "photo-background").unlink(missing_ok=True)
                 (self.server.photo_dir / "photo-foreground").unlink(missing_ok=True)
+                self.server.bump_change()
                 self.reply(200, {"ok": True})
             except (ValueError, OSError):
                 self.reply(400, {"error": "Could not clear photo."})
@@ -1571,10 +2672,20 @@ class Handler(BaseHTTPRequestHandler):
             if not ipaddress.ip_address(self.client_address[0]).is_loopback:
                 self.reply(403, {"error": "Manage photos on the computer itself."})
                 return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if 0 < length <= 256:
+                    self.rfile.read(length)
+                elif length < 0 or length > 256:
+                    raise ValueError()
+            except (ValueError, OSError):
+                self.reply(400, {"error": "Invalid request."})
+                return
             if self.server.album_dir.is_dir():
                 for item in self.server.album_dir.iterdir():
                     if item.is_file():
                         item.unlink(missing_ok=True)
+            self.server.bump_change()
             self.reply(200, {"ok": True, "items": []})
             return
         if self.path == "/api/local/settings":
@@ -1594,16 +2705,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(400, {"error": "Invalid settings."})
             return
         if self.path == "/api/view":
-            if not self.has_key():
-                self.reply(401, {"error": "Pair the display first."})
-                return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 256:
                     raise ValueError()
-                data = json.loads(self.rfile.read(length))
+                raw = self.rfile.read(length)
+                self._cached_body = raw
+                if not self.has_key():
+                    self.reply(401, {"error": "Pair the display first."})
+                    return
+                data = json.loads(raw)
                 view = data.get("view")
-                if view not in ("home", "apps", "clock", "photos", "music", "horoscope", "robot", "focus", "notes", "weather", "settings"):
+                if view not in ("home", "apps", "clock", "photos", "music", "artists", "horoscope", "robot", "focus", "notes", "weather", "settings"):
                     raise ValueError()
                 with self.server.view_lock:
                     self.server.display_view = view
@@ -1631,21 +2744,34 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(400, {"error": "Invalid photo options."})
             return
         if self.path == "/api/focus":
-            if not self.has_key():
-                self.reply(401, {"error": "Pair the display first."})
-                return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                if not 0 < length <= 1024:
+                if not 0 < length <= 2048:
                     raise ValueError()
-                value = json.loads(self.rfile.read(length))
+                raw = self.rfile.read(length)
+                self._cached_body = raw
+                if not self.has_key():
+                    self.reply(401, {"error": "Pair the display first."})
+                    return
+                value = json.loads(raw)
                 keys = ("duration", "left", "end", "updated")
                 if not isinstance(value, dict) or any(type(value.get(k)) is not int for k in keys):
                     raise ValueError()
                 if not (0 < value["duration"] <= 86400 and 0 <= value["left"] <= value["duration"] and
                         0 <= value["end"] <= 4102444800000 and 0 <= value["updated"] <= 4102444800000):
                     raise ValueError()
-                self.reply(200, {"focus": self.server.write_focus({k: value[k] for k in keys})})
+                mid = value.get("mutationId")
+                base_rev = value.get("baseRevision")
+                c_id = getattr(self, "_auth_client_id", "local")
+                res = self.server.apply_mutation("focus", {k: value[k] for k in keys}, mutation_id=mid, base_revision=base_rev, client_id=c_id)
+                if res.get("conflict"):
+                    self.reply(409, res)
+                elif not res.get("ok"):
+                    self.reply(400, res)
+                elif mid is not None or base_rev is not None:
+                    self.reply(200, {"ok": True, "focus": res["saved"], "mutationId": res["mutationId"], "revision": res["revision"], "idempotent": bool(res.get("idempotent"))})
+                else:
+                    self.reply(200, {"focus": res["saved"], "revision": res["revision"]})
             except (ValueError, OSError, UnicodeError):
                 self.reply(400, {"error": "Could not save timer."})
             return
@@ -1655,52 +2781,97 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 < length <= 8192:
                     raise ValueError()
                 raw = self.rfile.read(length)
+                self._cached_body = raw
                 data = json.loads(raw)
                 if not isinstance(data, dict) or not isinstance(data.get("text"), str):
                     raise ValueError()
             except (ValueError, UnicodeError, OSError):
                 self.reply(400, {"error": "Invalid note."})
                 return
-            if not (self.has_key() or ipaddress.ip_address(self.client_address[0]).is_loopback):
+            if not self.has_key_or_local():
                 self.reply(401, {"error": "Pair the display first."})
                 return
-            self.server.write_notes(data["text"])
-            self.reply(200, {"ok": True})
+            try:
+                mid = data.get("mutationId")
+                base_rev = data.get("baseRevision")
+                c_id = getattr(self, "_auth_client_id", "local")
+                res = self.server.apply_mutation("notes", data, mutation_id=mid, base_revision=base_rev, client_id=c_id)
+                if res.get("conflict"):
+                    self.reply(409, res)
+                elif not res.get("ok"):
+                    self.reply(400, res)
+                elif mid is not None or base_rev is not None:
+                    self.reply(200, {"ok": True, "mutationId": res["mutationId"], "revision": res["revision"], "idempotent": bool(res.get("idempotent"))})
+                else:
+                    self.reply(200, {"ok": True, "revision": res["revision"]})
+            except (ValueError, UnicodeError, OSError):
+                self.reply(400, {"error": "Invalid note."})
             return
         if self.path == "/api/settings":
-            if not (self.has_key() or ipaddress.ip_address(self.client_address[0]).is_loopback):
-                self.reply(401, {"error": "Pair the display first."})
-                return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 16384:
                     raise ValueError()
-                data = json.loads(self.rfile.read(length))
+                raw = self.rfile.read(length)
+                self._cached_body = raw
+                if not self.has_key_or_local():
+                    self.reply(401, {"error": "Pair the display first."})
+                    return
+                data = json.loads(raw)
                 if not isinstance(data, dict):
                     raise ValueError()
-                # Prevent remote tablet from modifying desktop-only city/customShortcuts
-                if not ipaddress.ip_address(self.client_address[0]).is_loopback:
+                # Prevent remote or USB-authenticated tablet from modifying desktop-only city/customShortcuts
+                if self._has_client_auth_headers() or not ipaddress.ip_address(self.client_address[0]).is_loopback:
                     data.pop("customShortcuts", None)
+                    data.pop("city", None)
                 saved = self.server.save_settings(data)
                 self.reply(200, saved)
             except (ValueError, UnicodeError, OSError):
                 self.reply(400, {"error": "Invalid settings."})
             return
         if self.path == "/api/settings/reset":
-            if not (self.has_key() or ipaddress.ip_address(self.client_address[0]).is_loopback):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length < 0 or length > 256:
+                    raise ValueError()
+                self._cached_body = self.rfile.read(length) if length > 0 else b""
+            except (ValueError, OSError):
+                self.reply(400, {"error": "Invalid request."})
+                return
+            if not self.has_key_or_local():
                 self.reply(401, {"error": "Pair the display first."})
                 return
             self.reply(200, self.server.reset_appearance_settings())
             return
+        if self.path == "/api/apple/favorites":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 2048:
+                    raise ValueError()
+                raw = self.rfile.read(length)
+                self._cached_body = raw
+                if not self.has_key_or_local():
+                    self.reply(401, {"error": "Pair the display first."})
+                    return
+                data = json.loads(raw)
+                if not isinstance(data, dict):
+                    raise ValueError()
+                res = self.server.update_favorite_artists(data.get("action"), data.get("name"))
+                self.reply(200 if res.get("ok") else 400, res)
+            except (ValueError, UnicodeError, OSError):
+                self.reply(400, {"error": "Invalid artist request."})
+            return
         if self.path == "/api/horoscope":
-            if not (self.has_key() or ipaddress.ip_address(self.client_address[0]).is_loopback):
-                self.reply(401, {"error": "Pair the display first."})
-                return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 256:
                     raise ValueError()
-                data = json.loads(self.rfile.read(length))
+                raw = self.rfile.read(length)
+                self._cached_body = raw
+                if not self.has_key_or_local():
+                    self.reply(401, {"error": "Pair the display first."})
+                    return
+                data = json.loads(raw)
                 raw_sign = re.sub(r"[^a-z]", "", str(data.get("sign", "")).lower()) if isinstance(data, dict) else ""
                 if raw_sign not in ZODIAC_MAP:
                     raise ValueError()
@@ -1727,37 +2898,93 @@ class Handler(BaseHTTPRequestHandler):
                     url = str(v).strip()
                     if kid and (url.startswith("https://") or url.startswith("http://")) and len(url) <= 240:
                         clean[kid] = url
+                if raw_urls and not clean:
+                    self.reply(400, {"error": "Use a valid ID and http/https URL."})
+                    return
                 self.server.save_settings({"customShortcuts": clean})
                 self.reply(200, {"ok": True, "customShortcuts": clean})
             except (ValueError, UnicodeError, OSError):
                 self.reply(400, {"error": "Invalid custom shortcuts."})
             return
         if self.path == "/api/productivity":
-            if not (self.has_key() or ipaddress.ip_address(self.client_address[0]).is_loopback):
-                self.reply(401, {"error": "Pair the display first."})
-                return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 16384:
                     raise ValueError()
-                data = json.loads(self.rfile.read(length))
+                raw = self.rfile.read(length)
+                self._cached_body = raw
+                if not self.has_key_or_local():
+                    self.reply(401, {"error": "Pair the display first."})
+                    return
+                data = json.loads(raw)
                 if not isinstance(data, dict):
                     raise ValueError()
-                saved = self.server.write_productivity(data)
-                self.reply(200, saved)
+                mid = data.get("mutationId")
+                base_rev = data.get("baseRevision")
+                c_id = getattr(self, "_auth_client_id", "local")
+                res = self.server.apply_mutation("productivity", data, mutation_id=mid, base_revision=base_rev, client_id=c_id)
+                if res.get("conflict"):
+                    self.reply(409, res)
+                elif not res.get("ok"):
+                    self.reply(400, res)
+                elif mid is not None or base_rev is not None:
+                    saved = dict(res["saved"], ok=True, mutationId=res["mutationId"], revision=res["revision"], idempotent=bool(res.get("idempotent")))
+                    self.reply(200, saved)
+                else:
+                    saved = dict(res["saved"], revision=res["revision"])
+                    self.reply(200, saved)
             except (ValueError, UnicodeError, OSError):
                 self.reply(400, {"error": "Invalid productivity data."})
             return
-        if self.path == "/api/client-log":
-            if not (self.has_key() or ipaddress.ip_address(self.client_address[0]).is_loopback):
-                self.reply(401, {"error": "Pair the display first."})
+        if self.path == "/api/local/devices/revoke":
+            if not ipaddress.ip_address(self.client_address[0]).is_loopback:
+                self.reply(403, {"error": "Revoke devices on the computer itself."})
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                if 0 < length <= 2048:
-                    info = json.loads(self.rfile.read(length))
-                    print(f"[TABLET-LOG] {self.client_address[0]} {info}", flush=True)
+                if not 0 < length <= 512:
+                    raise ValueError()
+                data = json.loads(self.rfile.read(length))
+                ok = self.server.revoke_device(data.get("deviceId") if isinstance(data, dict) else "")
+                self.reply(200 if ok else 404, {"ok": ok})
             except (ValueError, UnicodeError, OSError):
+                self.reply(400, {"error": "Invalid device request."})
+            return
+        if self.path == "/api/local/keys/rotate":
+            if not ipaddress.ip_address(self.client_address[0]).is_loopback:
+                self.reply(403, {"error": "Rotate keys on the computer itself."})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length < 0 or length > 512:
+                    raise ValueError()
+                data = json.loads(self.rfile.read(length)) if length > 0 else {}
+                res = self.server.rotate_keys(data.get("deviceId") if isinstance(data, dict) else None)
+                if res is None:
+                    self.reply(404, {"ok": False, "error": "Device not found."})
+                else:
+                    self.reply(200, dict(res, ok=True))
+            except (ValueError, UnicodeError, OSError):
+                self.reply(400, {"error": "Invalid key rotation request."})
+            return
+        if self.path == "/api/client-log":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length < 0 or length > 2048:
+                    raise ValueError()
+                raw = self.rfile.read(length) if length > 0 else b""
+                self._cached_body = raw
+            except (ValueError, OSError):
+                self.reply(400, {"error": "Invalid log."})
+                return
+            if not self.has_key_or_local():
+                self.reply(401, {"error": "Pair the display first."})
+                return
+            try:
+                if raw:
+                    info = json.loads(raw)
+                    print(f"[TABLET-LOG] {self.client_address[0]} {info}", flush=True)
+            except (ValueError, UnicodeError):
                 pass
             self.reply(200, {"ok": True})
             return
@@ -1766,7 +2993,9 @@ class Handler(BaseHTTPRequestHandler):
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 256:
                     raise ValueError()
-                data = json.loads(self.rfile.read(length))
+                raw = self.rfile.read(length)
+                self._cached_body = raw
+                data = json.loads(raw)
             except (ValueError, UnicodeError, OSError):
                 self.reply(400, {"error": "Invalid mode."})
                 return
@@ -1786,6 +3015,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/local/usb-connect":
             if not ipaddress.ip_address(self.client_address[0]).is_loopback:
                 self.reply(403, {"error": "Initiate USB bridge from this computer."})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if 0 < length <= 256:
+                    self.rfile.read(length)
+                elif length < 0 or length > 256:
+                    raise ValueError()
+            except (ValueError, OSError):
+                self.reply(400, {"error": "Invalid request."})
                 return
             if not self.server.native_bridge:
                 self.reply(503, {"ok": False, "error": "Native bridge inactive."})
@@ -1820,7 +3058,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 128:
+            if not 0 < length <= 384:
                 raise ValueError()
             # Consume the bounded body before replying. Closing a Windows socket with
             # unread request bytes can reset it and discard the error response.
@@ -1829,18 +3067,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {"error": "Enter the six-digit code from your computer."})
             return
         now = time.monotonic()
-        with self.server.pair_lock:
-            # Bounded, per-address attempts; unsuccessful callers cannot lock out other tablets.
-            self.server.pair_attempts = {k: v for k, v in self.server.pair_attempts.items() if now - v[0] < 60}
-            address = self.client_address[0]
-            first, count = self.server.pair_attempts.get(address, (now, 0))
-            if count >= 8:
-                self.reply(429, {"error": "Too many attempts. Wait a minute and try again."})
-                return
-            if len(self.server.pair_attempts) >= 256 and address not in self.server.pair_attempts:
-                self.reply(429, {"error": "Please try again in a minute."})
-                return
-            self.server.pair_attempts[address] = (first, count + 1)
+        address = self.client_address[0]
+        if not self.server.pairing_allowed(address, now):
+            self.reply(429, {"error": "Too many attempts. Wait a minute and try again."})
+            return
         try:
             if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
                 raise ValueError()
@@ -1852,10 +3082,17 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {"error": "Enter the six-digit code from your computer."})
             return
         if now > self.server.pin_expires:
+            self.server.pairing_failed(address, now)
             self.reply(410, {"error": "Code expired. Restart the companion on your computer for a new code."})
         elif hmac.compare_digest(code.encode("utf-8"), self.server.pin.encode("utf-8")):
-            self.reply(200, {"key": self.server.token}, headers=self.cookie_header())
+            self.server.pairing_succeeded(address)
+            issued = self.server.issue_device_key(
+                data.get("deviceId") if isinstance(data, dict) else None,
+                data.get("deviceName") if isinstance(data, dict) else None,
+            )
+            self.reply(200, issued, headers=self.cookie_header(issued.get("deviceId"), issued["key"]))
         else:
+            self.server.pairing_failed(address, now)
             self.reply(403, {"error": "That code does not match. Check the computer and try again."})
 
     def upload_photo(self):
@@ -1883,6 +3120,7 @@ class Handler(BaseHTTPRequestHandler):
             # A cutout belongs to its original background. Don't keep a mismatched subject.
             if layer == "background":
                 (self.server.photo_dir / "photo-foreground").unlink(missing_ok=True)
+            self.server.bump_change()
             self.reply(200, {"ok": True})
         except (ValueError, OSError):
             self.reply(400, {"error": "Choose a JPEG or PNG under 8 MB. A foreground layer must be a transparent PNG."})
@@ -1913,6 +3151,7 @@ class Handler(BaseHTTPRequestHandler):
                 os.replace(tmp, dest)
             finally:
                 tmp.unlink(missing_ok=True)
+            self.server.bump_change()
             self.reply(200, {"ok": True, "items": self.server.list_album()})
         except (ValueError, OSError):
             self.reply(400, {"error": "Choose a JPEG or PNG under 12 MB."})
@@ -1923,6 +3162,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 16384:
                 raise ValueError()
             raw = self.rfile.read(length)
+            self._cached_body = raw
             if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
                 raise ValueError()
             data = json.loads(raw)
@@ -1938,9 +3178,12 @@ class Handler(BaseHTTPRequestHandler):
             is_tablet = isinstance(data, dict) and data.get("mode") == "tablet"
             renderer = None if is_tablet else self.server.ensure_renderer()
             self.server.touch_client(is_frame=not is_tablet)
+            dev_hdr = self.headers.get("X-PhoneBox-Device", "")
+            hdr_key = self.headers.get("X-PhoneBox-Key", "")
+            ck = self.cookie_header(dev_hdr, hdr_key) if dev_hdr and hdr_key else self.cookie_header()
             self.reply(200, {"ready": bool(renderer and renderer.snapshot()),
                              "width": getattr(renderer, "width", 1024),
-                             "height": getattr(renderer, "height", 600)}, headers=self.cookie_header())
+                             "height": getattr(renderer, "height", 600)}, headers=ck)
             return
         if self.path == "/screen/input":
             kind = data.get("type")
@@ -1988,6 +3231,16 @@ class Handler(BaseHTTPRequestHandler):
         elif data.get("kind") == "volume" and data.get("action") in ("up", "down", "mute"):
             self.reply(200, self.server.media.call("vol_" + data["action"]) if self.server.media else
                        {"ok": False, "error": "Windows audio is unavailable."})
+        elif data.get("kind") == "apple_music":
+            if data.get("action") != "open" or not _valid_apple_music_url(data.get("url")):
+                self.reply(400, {"error": "Invalid Apple Music link."})
+                return
+            try:
+                from media import open_apple_music
+                open_apple_music(data.get("url"))
+                self.reply(200, {"ok": True})
+            except (OSError, ValueError):
+                self.reply(200, {"ok": False, "error": "Apple Music could not open that link."})
         elif data.get("kind") == "shortcut":
             sc_id = data.get("id")
             custom_urls = self.server.load_settings().get("customShortcuts") or {}
@@ -2062,8 +3315,9 @@ def main():
         if not args.no_render:
             from renderer import DesktopRenderer
             from media import Media
-            factory = lambda: DesktopRenderer(server.server_port, token)
+            factory = lambda: DesktopRenderer(server.server_port, server.token)
         server = DashboardServer((args.bind, args.port), token, WindowsStats(), renderer_factory=factory)
+        server.connection_file = config
         if not args.no_render:
             server.media = Media()
         try:

@@ -21,11 +21,21 @@ if (-not $devices) {
 
 Write-Host "Setting up ADB forward tcp:8783 -> tablet:8783 ..."
 & $adb forward tcp:8783 tcp:8783
+if ($LASTEXITCODE -ne 0) { throw "adb forward tcp:8783 failed (exit $LASTEXITCODE)" }
 
 Write-Host "Launching PhoneBox Native on tablet..."
 & $adb shell am start -n com.phonebox.lite/.MainActivity | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "adb shell am start failed (exit $LASTEXITCODE)" }
 
-Start-Sleep -Seconds 1
 Write-Host "Linking Windows Companion -> USB TCP bridge..."
-$resp = Invoke-RestMethod -Uri "http://127.0.0.1:8780/api/local/usb-connect" -Method Post
+$resp = $null
+for ($try = 1; $try -le 6; $try++) {
+    Start-Sleep -Seconds 1
+    try {
+        $resp = Invoke-RestMethod -Uri "http://127.0.0.1:8780/api/local/usb-connect" -Method Post
+        if ($resp -and $resp.ok) { break }
+    } catch {
+        if ($try -eq 6) { throw }
+    }
+}
 $resp | ConvertTo-Json -Compress

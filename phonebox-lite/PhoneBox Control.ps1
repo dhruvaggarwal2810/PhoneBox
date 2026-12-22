@@ -10,7 +10,6 @@ if (-not $createdNew) {
 }
 
 $AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$ServerScript = Join-Path $AppDir 'server.py'
 $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $env:LOCALAPPDATA 'ms-playwright'
 
 $script:ServerProc = $null
@@ -108,11 +107,15 @@ function Test-FirewallAllowed {
     try {
         $props = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules' -ErrorAction SilentlyContinue
         if ($props) {
+            $hasHttp = $false; $hasTcp = $false; $hasUdp = $false
             foreach ($p in $props.PSObject.Properties) {
-                if ($p.Value -is [string] -and $p.Value -like '*|Name=PhoneBox Lite HTTP (TCP 8780)|*' -and $p.Value -like '*|Active=TRUE|*') {
-                    return $true
-                }
+                $val = $p.Value
+                if (-not ($val -is [string]) -or ($val -notlike '*|Active=TRUE|*')) { continue }
+                if ($val -like '*|Name=PhoneBox Lite HTTP (TCP 8780)|*') { $hasHttp = $true }
+                elseif ($val -like '*|Name=PhoneBox Lite Native TCP (8781)|*') { $hasTcp = $true }
+                elseif ($val -like '*|Name=PhoneBox Lite Discovery UDP (8781)|*') { $hasUdp = $true }
             }
+            return ($hasHttp -and $hasTcp -and $hasUdp)
         }
     } catch {}
     return $false
@@ -155,7 +158,8 @@ function Stop-PhoneBox {
 
 function Force-CleanupServerPid {
     if ($script:ServerProc -and -not $script:ServerProc.HasExited) {
-        try { $script:ServerProc.Kill() } catch {}
+        try { Start-Process -FilePath 'taskkill.exe' -ArgumentList @('/PID', [string]$script:ServerProc.Id, '/T', '/F') -WindowStyle Hidden -Wait | Out-Null } catch {}
+        try { if (-not $script:ServerProc.HasExited) { $script:ServerProc.Kill() } } catch {}
     }
     $script:ServerProc = $null
     if (Test-Path $script:PidFile) {
@@ -165,9 +169,10 @@ function Force-CleanupServerPid {
             if ([int]::TryParse(($rawPid -as [string]).Trim(), [ref]$pidNum) -and $pidNum -gt 0) {
                 $proc = Get-Process -Id $pidNum -ErrorAction SilentlyContinue
                 if ($proc -and $proc.ProcessName -match 'python') {
-                    Stop-Process -Id $pidNum -Force -ErrorAction SilentlyContinue
+                    Start-Process -FilePath 'taskkill.exe' -ArgumentList @('/PID', [string]$pidNum, '/T', '/F') -WindowStyle Hidden -Wait | Out-Null
                 }
             }
+            Remove-Item -LiteralPath $script:PidFile -Force -ErrorAction SilentlyContinue
         } catch {}
     }
 }
@@ -289,6 +294,12 @@ function Refresh-Ui([bool]$recheckFw = $false) {
             $script:PendingOp = ''
             $toggleBtn.Enabled = $true
             $timer.Interval = 3000
+            if (-not $alive -and (Test-Path $script:LastErrFile)) {
+                $errTxt = (Get-Content -LiteralPath $script:LastErrFile -Tail 6 -ErrorAction SilentlyContinue) -join ' '
+                if ($errTxt) {
+                    $infoLbl.Text = ('Start error: ' + $errTxt.Substring(0, [Math]::Min(140, $errTxt.Length)))
+                }
+            }
         } else {
             return
         }
@@ -341,13 +352,13 @@ $toggleBtn.Add_Click({
     if (Test-ServerAlive) {
         $statusLbl.Text = 'Stopping...'
         $script:PendingOp = 'stopping'
-        $script:PendingDeadline = [DateTime]::UtcNow.AddSeconds(2.5)
+        $script:PendingDeadline = [DateTime]::UtcNow.AddSeconds(7.5)
         Stop-PhoneBox
         $timer.Interval = 250
     } else {
         $statusLbl.Text = 'Starting...'
         $script:PendingOp = 'starting'
-        $script:PendingDeadline = [DateTime]::UtcNow.AddSeconds(5)
+        $script:PendingDeadline = [DateTime]::UtcNow.AddSeconds(6)
         Start-PhoneBox
         $timer.Interval = 250
     }

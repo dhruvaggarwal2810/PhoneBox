@@ -96,8 +96,8 @@ PhoneBox/
 ├── .gitignore                         # Excludes .local/, build/, node_modules/, *.jks, logs
 ├── docs/previews/                     # Verified UI screenshots shown above (01..05 .jpg)
 │
-├── phonebox-android/                  # Native Android API 17 Java Application (v2.7.2)
-│   ├── AndroidManifest.xml            # versionCode 30 (2.7.2), minSdk 17, targetSdk 28
+├── phonebox-android/                  # Native Android API 17 Java Application (v2.7.1)
+│   ├── AndroidManifest.xml            # versionCode 29 (2.7.1), minSdk 17, targetSdk 28
 │   ├── build-apk.ps1                  # aapt2 + javac 8 + d8 + zipalign + apksigner pipeline
 │   ├── connect-usb.ps1                # Optional USB ADB tunnel helper (tcp:8783)
 │   ├── dist/PhoneBox.apk              # Signed v1/v2/v3 APK (~7.8 MB w/ offline photos)
@@ -122,7 +122,7 @@ PhoneBox/
     ├── PhoneBox Control.ps1 / .vbs    # Dark desktop start/stop controller UI
     ├── allow-firewall.ps1             # Opens Windows Firewall TCP 8780/8781 & UDP 8781 (Private)
     ├── static/                        # ES5 Tablet WebView UI (viewer.html/js), Desktop Home (homeview), Setup UI & wallpapers
-    └── tests/                         # Python unit/integration tests + Playwright (Chromium + WebKit) browser tests
+    └── tests/                         # Python unit/integration tests + Playwright Chromium browser tests
 ```
 
 ---
@@ -146,6 +146,10 @@ python -m unittest discover -s tests -p "test_*.py" -v
 # Run Playwright fallback browser tests
 npx playwright test --reporter=list
 ```
+
+### Core integration contract
+
+Paired clients can inspect `GET /api/core/v1/capabilities` and fetch a compact UI-independent state document from `GET /api/core/v1/snapshot`. Native mode reports its active screen and performance mode so telemetry and Windows media work remain dormant when they are not needed; pausing the Android app reports an `idle`/`eco` lease.
 
 ---
 
